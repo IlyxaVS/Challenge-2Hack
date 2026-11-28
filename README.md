@@ -42,7 +42,7 @@ correlator, the API and the dashboard need.
 
 ### 3. Check that it works
 ```bash
-pytest -q                                          # 98 tests (1 xfail)
+pytest -q                                          # 101 tests (1 xfail)
 python -m backend.reasoning --list-cases            # case_01, case_1, case_2, case_3
 python -m backend.reasoning --case case_1 --mode offline --stdout
 ```
@@ -260,27 +260,41 @@ a small symbolic scorer kept for comparison and for environments where the LLM
 extras are unavailable. It is not the default.
 
 ```bash
-python -m pytest -q          # 98 tests (1 xfail): correlation + reasoning + dashboard
+python -m pytest -q          # 101 tests (1 xfail): correlation + reasoning + dashboard
 ```
 
 ## 🖥️ Dashboard (`frontend/app.py`)
 
-Streamlit UI over the same `data/` folders. It renders without a backend (it
-shows `mock_response.json`) and can call the API instead.
+Streamlit UI over the same `data/` folders. It calls the API first and falls
+back to the in-process engine, so it works with or without `uvicorn` running.
+It also accepts an uploaded case (all four files) and grades it live.
 
 ```bash
 streamlit run frontend/app.py
-# Live API mode: start uvicorn first, then either tick "Live API" in the sidebar
-# or set the environment variables before launching:
-#   DR_HOUSE_USE_API=1
-#   DR_HOUSE_API_URL=http://127.0.0.1:8000
+# The backend URL is a sidebar field; override the default with DRHOUSE_API_URL:
+#   $env:DRHOUSE_API_URL = "http://127.0.0.1:8000"
 ```
 
-The vitals chart resolves columns through aliases, so it plots both data shapes
+What the page shows:
+
+* **Raw source files** — every file of the selected case in tabs.
+* **Vitals timeline** — one multi-series chart (heart rate, systolic, diastolic,
+  temperature, SpO₂ where recorded) with purple dashed rules marking medication
+  purchases from `pharmacy_prescriptions.csv`.
+* **Red block** — the "obvious" hypotheses that were refuted, with the reason.
+* **Green block** — the final root cause with its cited evidence chain.
+* **JSON download** — the full response for the jury.
+
+The chart logic lives in `frontend/vitals.py` (Streamlit-free, unit-tested). It
+resolves columns through aliases, so it plots both data shapes
 (`timestamp`/`heart_rate`/`bp_systolic`/`bp_diastolic` and
 `occurred_at`/`heart_rate_bpm`/`blood_pressure_mmhg`), including splitting a
 combined `118/76` blood-pressure string. Series a case does not record are
 simply omitted from the chart.
+
+`data/case_01` labels its events `Day 1, 14:00` rather than with ISO times, so
+its medication history cannot be placed on a real time axis; the page lists it
+as a table instead of hiding it.
 
 ### Dashboard tests
 

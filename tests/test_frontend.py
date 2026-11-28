@@ -4,12 +4,19 @@ Both case encodings must chart without the caller knowing which layout is used:
 ISO ``timestamp``/``heart_rate``/``bp_systolic``/``bp_diastolic`` and relative
 ``occurred_at``/``heart_rate_bpm``/``blood_pressure_mmhg``.
 """
+import datetime
 import pathlib
 
 import pandas as pd
 import pytest
+import altair as alt
 
-from frontend.vitals import chartable_series, load_vitals, vitals_chart
+from frontend.vitals import (
+    chartable_series,
+    load_prescriptions,
+    load_vitals,
+    vitals_chart,
+)
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 DATA_ROOT = REPO_ROOT / "data"
@@ -72,3 +79,43 @@ def test_an_explicit_numeric_bp_column_wins_over_the_combined_string(tmp_path):
 
     assert frame["bp_systolic"].iloc[0] == pytest.approx(150)
     assert frame["bp_diastolic"].iloc[0] == pytest.approx(80)
+
+
+def test_prescriptions_are_normalised_from_the_curated_layout():
+    frame = load_prescriptions(DATA_ROOT / "case_1")
+
+    assert list(frame.columns) == ["medication", "dosage", "unit", "timestamp"]
+    assert not frame.empty
+    assert frame["medication"].str.strip().ne("").all()
+    assert pd.api.types.is_datetime64_any_dtype(frame["timestamp"])
+
+
+def test_prescriptions_from_the_relative_layout_keep_their_label():
+    frame = load_prescriptions(DATA_ROOT / "case_01")
+
+    assert frame["medication"].tolist() == ["Atropine ophthalmic drops"]
+    # ``strength`` becomes the dose and ``Day 1, 14:00`` stays a label.
+    assert frame["dosage"].tolist() == ["1%"]
+    assert frame["timestamp"].tolist() == ["Day 1, 14:00"]
+
+
+def test_a_case_without_a_pharmacy_file_yields_no_prescriptions(tmp_path):
+    case_dir = tmp_path / "case_no_rx"
+    case_dir.mkdir()
+
+    assert load_prescriptions(case_dir).empty
+
+
+def test_medication_markers_are_added_only_next_to_the_vitals_window():
+    vitals = load_vitals(DATA_ROOT / "case_1")
+    prescriptions = load_prescriptions(DATA_ROOT / "case_1")
+
+    # Purchases from months earlier are history, not this episode's trigger.
+    window = datetime.timedelta(hours=48)
+    low = pd.Timestamp(vitals["time"].min()) - window
+    high = pd.Timestamp(vitals["time"].max()) + window
+    nearby = prescriptions[
+        (prescriptions["timestamp"] >= low) & (prescriptions["timestamp"] <= high)
+    ]
+    assert len(nearby) < len(prescriptions)
+    assert isinstance(vitals_chart(vitals, prescriptions), alt.LayerChart)

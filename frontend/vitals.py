@@ -6,6 +6,7 @@ resolved through an alias list rather than assuming one layout.
 """
 from __future__ import annotations
 
+import datetime
 import pathlib
 
 import altair as alt
@@ -30,6 +31,11 @@ SERIES_STYLE = {
 }
 
 _COMBINED_BP_PATTERN = r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)"
+
+PRESCRIPTION_COLUMNS = ("pharmacy_prescriptions.csv", "pharmacy_records.csv")
+PRESCRIPTION_MEDICATION = ("medication", "drug", "medicine", "name")
+PRESCRIPTION_DOSE = ("dosage", "dose", "strength")
+PRESCRIPTION_UNIT = ("unit", "units")
 
 
 def _first_present(columns: dict[str, str], candidates) -> str | None:
@@ -83,6 +89,53 @@ def load_vitals(case_path: pathlib.Path) -> pd.DataFrame:
     return frame
 
 
+def load_prescriptions(case_path: pathlib.Path) -> pd.DataFrame:
+    """Read the medication history into ``timestamp``/``medication`` columns.
+
+    The curated cases use ``timestamp``/``dosage``/``unit``; ``case_01`` uses
+    ``occurred_at``/``strength``/``event``. Both must produce something the
+    chart can mark on the timeline.
+    """
+    case_path = pathlib.Path(case_path)
+    source = next(
+        (case_path / name for name in PRESCRIPTION_COLUMNS if (case_path / name).is_file()),
+        None,
+    )
+    if source is None:
+        return pd.DataFrame()
+    try:
+        frame = pd.read_csv(source)
+    except (pd.errors.EmptyDataError, pd.errors.ParserError):
+        return pd.DataFrame()
+    if frame.empty:
+        return frame
+
+    columns = {str(name).strip().lower(): name for name in frame.columns}
+    result = pd.DataFrame(index=frame.index)
+
+    def copy(canonical: str, candidates) -> None:
+        match = _first_present(columns, candidates)
+        result[canonical] = frame[match] if match is not None else ""
+
+    copy("medication", PRESCRIPTION_MEDICATION)
+    copy("dosage", PRESCRIPTION_DOSE)
+    copy("unit", PRESCRIPTION_UNIT)
+
+    time_column = _first_present(columns, TIME_COLUMNS)
+    if time_column is None:
+        return pd.DataFrame()
+    values = frame[time_column].astype(str)
+    if values.str.match(ISO_LEADING_DATE).any():
+        result["timestamp"] = pd.to_datetime(frame[time_column], errors="coerce", format="ISO8601")
+        result = result.dropna(subset=["timestamp"])
+    else:
+        # ``case_01`` labels events ``Day 1, 14:00``; keep the label so the
+        # medication is still visible even though it cannot be plotted on a
+        # time axis.
+        result["timestamp"] = values
+    return result[result["medication"].astype(str).str.strip() != ""]
+
+
 def chartable_series(frame: pd.DataFrame) -> list[str]:
     return [
         name
@@ -91,8 +144,12 @@ def chartable_series(frame: pd.DataFrame) -> list[str]:
     ]
 
 
-def vitals_chart(frame: pd.DataFrame) -> alt.Chart | None:
-    """A single multi-series line chart, or ``None`` if nothing can be plotted."""
+def vitals_chart(frame: pd.DataFrame, prescriptions: pd.DataFrame | None = None) -> alt.Chart | None:
+    """A single multi-series line chart, or ``None`` if nothing can be plotted.
+
+    ``prescriptions`` add dashed rules marking when a medication was purchased,
+    which is what makes a drug-triggered case readable at a glance.
+    """
     present = chartable_series(frame)
     if not present:
         return None
@@ -104,8 +161,9 @@ def vitals_chart(frame: pd.DataFrame) -> alt.Chart | None:
         value_name="value",
     ).dropna(subset=["value"])
 
+    temporal = pd.api.types.is_datetime64_any_dtype(frame["time"])
     # ``time`` is either a real datetime or the case's own label (``Day 2, 09:30``).
-    if pd.api.types.is_datetime64_any_dtype(frame["time"]):
+    if temporal:
         x_encoding = alt.X("time:T", title="Time")
         tooltip = ["time:T", "series:N", "value:Q"]
     else:
@@ -113,7 +171,7 @@ def vitals_chart(frame: pd.DataFrame) -> alt.Chart | None:
         x_encoding = alt.X("time:N", title="Time", sort=ordered)
         tooltip = ["time:N", "series:N", "value:Q"]
 
-    return (
+    lines = (
         alt.Chart(melted)
         .mark_line(point=True)
         .encode(
@@ -129,5 +187,45 @@ def vitals_chart(frame: pd.DataFrame) -> alt.Chart | None:
             ),
             tooltip=tooltip,
         )
-        .interactive()
     )
+
+    markers = _prescription_rules(frame, prescriptions) if temporal else None
+    chart = lines if markers is None else alt.layer(lines, markers)
+    return chart.interactive()
+
+
+def _prescription_rules(frame: pd.DataFrame, prescriptions: pd.DataFrame | None) -> alt.Chart | None:
+    """Dashed rules for medication purchases near the observed window."""
+    if prescriptions is None or prescriptions.empty:
+        return None
+    if not pd.api.types.is_datetime64_any_dtype(prescriptions.get("timestamp")):
+        return None
+
+    span = frame["time"].dropna()
+    if span.empty:
+        return None
+    # A purchase recorded weeks early is background medication history, not a
+    # trigger for this episode, so it would only clutter the plot.
+    window = datetime.timedelta(hours=48)
+    low = pd.Timestamp(span.min()) - window
+    high = pd.Timestamp(span.max()) + window
+    events = prescriptions[
+        (prescriptions["timestamp"] >= low) & (prescriptions["timestamp"] <= high)
+    ]
+    if events.empty:
+        return None
+
+    return (
+        alt.Chart(events)
+        .mark_rule(color="purple", strokeDash=[5, 4], size=2)
+        .encode(
+            x=alt.X("timestamp:T"),
+            tooltip=[
+                alt.Tooltip("medication:N", title="Medication"),
+                alt.Tooltip("dosage:N", title="Dose"),
+                alt.Tooltip("unit:N", title="Unit"),
+                alt.Tooltip("timestamp:T", title="Purchased"),
+            ],
+        )
+    )
+
