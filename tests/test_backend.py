@@ -356,3 +356,100 @@ def test_semicolon_and_tab_exports_are_read_like_comma_csv(tmp_path):
         timeline = load_case(case_dir, f"case_{label}")
 
         assert [item.value for item in timeline.anomalies] == [132.0], label
+
+
+def _case_uploads(case_id: str):
+    case_dir = main.DATA_DIR / case_id
+    return [
+        ("files", (name, (case_dir / name).read_bytes(), "application/octet-stream"))
+        for name in (
+            "vitals.csv",
+            "lab_results.json",
+            "pharmacy_prescriptions.csv",
+            "doctor_notes.txt",
+        )
+    ]
+
+
+def _post_files(path: str, files, params=None) -> httpx.Response:
+    async def send_request() -> httpx.Response:
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as client:
+            return await client.post(path, files=files, params=params)
+
+    return asyncio.run(send_request())
+
+
+def test_uploaded_case_is_diagnosed_from_its_own_files():
+    """A judge can post their own sources instead of relying on data/ folders."""
+    response = _post_files(
+        "/cases", _case_uploads("case_3"), params={"case_id": "case_judge"}
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["patient_id"] == "CASE_JUDGE"
+    assert payload["root_cause"]["diagnosis"] == "Statin-induced rhabdomyolysis"
+    assert all("[" in entry for entry in payload["evidence_chain"])
+
+
+def test_uploaded_timeline_matches_the_on_disk_correlation():
+    response = _post_files(
+        "/cases/timeline", _case_uploads("case_3"), params={"case_id": "case_judge"}
+    )
+
+    on_disk = request("GET", "/cases/case_3/timeline").json()
+
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["events"]) == len(on_disk["events"])
+    assert len(body["anomalies"]) == len(on_disk["anomalies"])
+    assert len(body["filtered_noise"]) == len(on_disk["filtered_noise"])
+
+
+def test_upload_rejects_files_that_are_not_case_sources():
+    response = _post_files(
+        "/cases",
+        [("files", ("evil.txt", b"x", "text/plain"))],
+        params={"case_id": "case_x"},
+    )
+
+    assert response.status_code == 400
+    assert "evil.txt" in response.json()["detail"]
+
+
+def test_upload_rejects_a_case_id_that_could_escape_the_workspace():
+    response = _post_files(
+        "/cases", _case_uploads("case_3"), params={"case_id": "../../etc"}
+    )
+
+    assert response.status_code == 400
+
+
+def test_upload_keeps_only_the_basename_of_a_supplied_filename():
+    """A traversal path collapses to a plain name, so it cannot escape the temp dir."""
+    response = _post_files(
+        "/cases",
+        [("files", ("../../vitals.csv", b"timestamp,heart_rate\n2023-01-01T08:00,132\n", "text/csv"))],
+        params={"case_id": "case_y"},
+    )
+
+    assert response.status_code == 200
+    assert any("132" in entry for entry in response.json()["evidence_chain"])
+
+
+def test_upload_rejects_the_same_source_file_twice():
+    payload = (main.DATA_DIR / "case_3" / "vitals.csv").read_bytes()
+    response = _post_files(
+        "/cases",
+        [
+            ("files", ("vitals.csv", payload, "text/csv")),
+            ("files", ("vitals.csv", payload, "text/csv")),
+        ],
+        params={"case_id": "case_dup"},
+    )
+
+    assert response.status_code == 400
+    assert "Duplicate" in response.json()["detail"]

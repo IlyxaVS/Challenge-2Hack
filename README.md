@@ -33,6 +33,21 @@ Open `http://127.0.0.1:8000/docs` for the interactive API documentation.
 * `GET /cases` lists the available cases with their available and missing source files.
 * `GET /cases/{case_id}/timeline` returns the correlated timeline: every record with its `source_file` and `occurred_at`, every recognised measurement with its reference range, `status` (`low`/`normal`/`high`), `deviation`, `relative_deviation` and `severity`, plus `filtered_noise` and `warnings`.
 * `POST /diagnose/{case_id}` returns the JSON contract from `mock_response.json`: `patient_id`, `patient_summary`, `false_leads`, `root_cause` and `evidence_chain`. Every evidence entry cites its source file and timestamp.
+* `POST /cases` and `POST /cases/timeline` analyse a case uploaded at request time, so a judge can test the system on their own files without touching `data/`.
+
+### Diagnosing a case you supply
+
+Send the source files as multipart form data under the `files` field. Only the four known names are accepted, each at most 5 MB, and the files are correlated in a throwaway directory that is deleted afterwards, so nothing is written into the repository.
+
+```bash
+curl -X POST "http://127.0.0.1:8000/cases?case_id=case_judge" \
+  -F "files=@vitals.csv" \
+  -F "files=@lab_results.json" \
+  -F "files=@pharmacy_prescriptions.csv" \
+  -F "files=@doctor_notes.txt"
+```
+
+Missing files are reported in `missing_sources` and as warnings rather than as an error, so a partial upload still produces a correlation. Unknown file names, duplicate names and an invalid `case_id` are rejected with `400`. Use `/cases/timeline` for the same payload with the correlation output instead of the diagnosis.
 
 ## Modules and ownership
 

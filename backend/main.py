@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import os
 import re
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
 from backend.correlator import SOURCE_FILES, CaseTimeline, load_case
@@ -13,6 +15,10 @@ from backend.correlator import SOURCE_FILES, CaseTimeline, load_case
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 CASE_ID_PATTERN = re.compile(r"^case_[a-zA-Z0-9_-]+$")
+
+# Cases uploaded through ``POST /cases`` live in the OS temp directory, so a
+# judge cannot write into the repository or overwrite a curated case.
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 # ``backend/reasoning.py`` belongs to the AI module (Participant 3). This module
 # only knows its entry point, so the symbolic reference implementation in
@@ -112,6 +118,51 @@ def _case_path(case_id: str) -> Path:
     return case_dir
 
 
+@contextmanager
+def _uploaded_case(case_id: str, files: list[UploadFile]) -> Iterator[CaseTimeline]:
+    """Materialise uploaded files in a throwaway directory and correlate them.
+
+    Only the four known source file names are accepted, so an upload cannot drop
+    an arbitrary path onto disk, and the directory is removed afterwards.
+    """
+    if not CASE_ID_PATTERN.fullmatch(case_id):
+        raise HTTPException(status_code=400, detail="Invalid case id.")
+
+    wanted = set(SOURCE_FILES)
+    with tempfile.TemporaryDirectory(prefix="dr_house_upload_") as workspace:
+        case_dir = Path(workspace) / case_id
+        case_dir.mkdir()
+
+        written: set[str] = set()
+        for upload in files:
+            name = Path(upload.filename or "").name
+            if name not in wanted:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        f"Unsupported file {name!r}. Expected one of: "
+                        f"{', '.join(SOURCE_FILES)}."
+                    ),
+                )
+            if name in written:
+                raise HTTPException(
+                    status_code=400, detail=f"Duplicate upload for {name!r}."
+                )
+            payload = upload.file.read(MAX_UPLOAD_BYTES + 1)
+            if len(payload) > MAX_UPLOAD_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"{name!r} exceeds the {MAX_UPLOAD_BYTES} byte limit.",
+                )
+            (case_dir / name).write_bytes(payload)
+            written.add(name)
+
+        if not written:
+            raise HTTPException(status_code=400, detail="No files were uploaded.")
+
+        yield load_case(case_dir, case_id)
+
+
 def _load(case_id: str) -> CaseTimeline:
     return load_case(_case_path(case_id), case_id)
 
@@ -157,3 +208,27 @@ def get_timeline(case_id: str) -> dict[str, Any]:
 @app.post("/diagnose/{case_id}", response_model=DiagnosisResponse)
 def diagnose_case(case_id: str) -> dict[str, Any]:
     return _diagnose(_load(case_id))
+
+
+@app.post("/cases", response_model=DiagnosisResponse)
+def diagnose_uploaded_case(
+    files: list[UploadFile] = File(..., description="vitals.csv, lab_results.json, …"),
+    case_id: str = "case_uploaded",
+) -> dict[str, Any]:
+    """Correlate and diagnose a case supplied at request time.
+
+    Lets a judge drop in their own four source files without restarting the
+    server or writing into the repository.
+    """
+    with _uploaded_case(case_id, files) as timeline:
+        return _diagnose(timeline)
+
+
+@app.post("/cases/timeline", response_model=TimelineResponse)
+def timeline_uploaded_case(
+    files: list[UploadFile] = File(..., description="vitals.csv, lab_results.json, …"),
+    case_id: str = "case_uploaded",
+) -> dict[str, Any]:
+    """Same correlation as ``GET /cases/{case_id}/timeline`` but for an upload."""
+    with _uploaded_case(case_id, files) as timeline:
+        return timeline.as_dict()
