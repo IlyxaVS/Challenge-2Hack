@@ -8,7 +8,7 @@ configured entirely through environment variables so nothing secret is committed
 ``LLM_BASE_URL``             e.g. ``https://api.groq.com/openai/v1``
 ``LLM_API_KEY``              bearer token (any value for local servers)
 ``LLM_MODEL``                e.g. ``llama-3.3-70b-versatile``
-``LLM_TIMEOUT``              seconds per request (default 60)
+``LLM_TIMEOUT``               seconds per request (default 60)
 ``LLM_TEMPERATURE``          default 0.2 — clinical answers want low entropy
 ``LLM_MAX_TOKENS``           default 2000
 ``LLM_JSON_MODE``            ``1``/``0`` — request ``response_format=json_object``
