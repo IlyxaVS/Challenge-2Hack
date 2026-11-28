@@ -757,3 +757,25 @@ def test_the_cli_and_the_api_agree_on_the_same_case():
         ).to_dict()
         assert raw["root_cause"]["diagnosis"] == via_api["root_cause"]["diagnosis"]
         assert raw["root_cause"]["confidence"] == via_api["root_cause"]["confidence"]
+
+
+def test_a_correlator_timeline_file_is_accepted_by_the_payload_flag(tmp_path):
+    """``--payload`` is documented as taking correlator output.
+
+    That output is a timeline (``events``/``measurements``), not the per-file
+    lists the engine consumes, so the CLI must convert it before reasoning.
+    """
+    from backend.correlator import load_case as load_timeline
+    from backend.reasoning import _looks_like_timeline, timeline_to_payload
+
+    timeline = load_timeline(DATA_DIR / "case_2", "case_2").as_dict()
+    assert _looks_like_timeline(timeline)
+
+    flattened = timeline_to_payload(timeline)
+    assert not _looks_like_timeline(flattened)
+    assert flattened["vitals"] and flattened["labs"] and flattened["doctor_notes"]
+
+    path = tmp_path / "correlated.json"
+    path.write_text(json.dumps(timeline), encoding="utf-8")
+    code = main(["--payload", str(path), "--mode", "offline", "--stdout"])
+    assert code == 0

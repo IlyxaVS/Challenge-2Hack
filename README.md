@@ -42,7 +42,7 @@ correlator, the API and the dashboard need.
 
 ### 3. Check that it works
 ```bash
-pytest -q                                          # 95 tests (1 xfail)
+pytest -q                                          # 96 tests (1 xfail)
 python -m backend.reasoning --list-cases            # case_01, case_1, case_2, case_3
 python -m backend.reasoning --case case_1 --mode offline --stdout
 ```
@@ -254,7 +254,7 @@ a small symbolic scorer kept for comparison and for environments where the LLM
 extras are unavailable. It is not the default.
 
 ```bash
-python -m pytest -q          # 95 tests (1 xfail): correlation + reasoning + dashboard
+python -m pytest -q          # 96 tests (1 xfail): correlation + reasoning + dashboard
 ```
 
 ## 🖥️ Dashboard (`frontend/app.py`)

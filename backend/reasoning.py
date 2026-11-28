@@ -786,6 +786,13 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
+def _looks_like_timeline(payload: Mapping[str, Any]) -> bool:
+    """True for ``CaseTimeline.as_dict()`` output rather than engine payload."""
+    if any(key in payload for key in ("vitals", "labs", "prescriptions", "doctor_notes")):
+        return False
+    return "measurements" in payload or "events" in payload
+
+
 def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
     """Compatibility entry point for ``backend/main.py``.
 
@@ -952,6 +959,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(f"error: {path} is not valid JSON: {exc}", file=sys.stderr)
             return 2
         payload_data = loaded if isinstance(loaded, dict) else {"data": loaded}
+        # `--payload` is documented as "correlator output", but the correlator
+        # emits a timeline (events + measurements), not the per-file lists the
+        # engine wants. Convert it so the flag does what the docs promise.
+        if _looks_like_timeline(payload_data):
+            case_label = payload_data.get("case_id")
+            payload_data = timeline_to_payload(payload_data)
+            if case_label and "patient_id" not in payload_data:
+                payload_data["patient_id"] = case_label
 
     case_arg = args.case
     if case_arg is None and payload_data is None:
