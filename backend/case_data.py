@@ -610,6 +610,11 @@ def _derive_patient_id(case_dir: Path) -> str:
     return case_dir.name.upper() if case_dir.name.lower().startswith("case") else case_dir.name
 
 
+def _derive_patient_id_from_name(name: str) -> str:
+    """Apply the same case-id convention the folder loader uses."""
+    return name.upper() if name.lower().startswith("case") else name
+
+
 _COMPLAINT_MARKERS = (
     "скарг", "complaint", "complains", "presented with", "presents with",
     "reports", "chief complaint", "symptoms", "symptom",
@@ -867,8 +872,12 @@ def _merge_payload(target: CasePayload, payload: Mapping[str, Any]) -> None:
         for alias in aliases:
             value = payload.get(alias)
             if isinstance(value, str) and value.strip():
-                if key == "patient_id" and target.patient_id not in {"", "UNKNOWN", "CASE"}:
+                if key == "patient_id" and target.patient_id.upper() not in {"", "UNKNOWN", "CASE"}:
                     break
+                if key == "patient_id":
+                    # Mirror ``_derive_patient_id`` so a payload-only diagnosis
+                    # reports the same id as the folder-backed one.
+                    value = _derive_patient_id_from_name(value.strip())
                 setattr(target, key, value.strip())
                 break
 

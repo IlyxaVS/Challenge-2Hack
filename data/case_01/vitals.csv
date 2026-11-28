@@ -1,0 +1,7 @@
+occurred_at,heart_rate_bpm,blood_pressure_mmhg,temperature_c,oxygen_saturation_pct
+"Day 1, 08:00",72,118/76,36.7,99
+"Day 1, 14:00",74,120/78,36.8,99
+"Day 2, 08:30",76,121/79,36.8,98
+"Day 2, 09:30",132,142/88,37.9,97
+"Day 2, 10:00",128,138/86,37.8,97
+"Day 3, 09:00",118,130/82,37.2,98

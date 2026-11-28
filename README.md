@@ -1,4 +1,4 @@
-# 🩺 Dr. House — Clinical Root-Cause Diagnostics Engine
+﻿# 🩺 Dr. House — Clinical Root-Cause Diagnostics Engine
 
 **Hackathon 2026 | Challenge #2: Dr. House**
 
@@ -12,7 +12,7 @@ In complex clinical cases, surface-level symptoms often point to an obvious—ye
 4. **Explainable Evidence Trail:** Outputs a transparent step-by-step chain of evidence linking specific timestamps and records to the final verdict.
 
 ## 🏗️ Architecture & Tech Stack
-* **Data & Correlation Engine:** Python, Pandas, SciPy
+* **Data & Correlation Engine:** Python, Pandas
 * **AI Reasoning Core:** Multi-agent LLM pipeline (Primary Diagnostician → Devil's Advocate / Skeptic → Cross-Domain Synthesizer)
 * **Backend API:** FastAPI
 * **Frontend Dashboard:** Streamlit / React
@@ -131,3 +131,100 @@ python -m pytest tests/test_reasoning.py -q
 Covering the JSON contract and its repair of LLM field drift, stage isolation,
 end-to-end diagnosis of all three cases, the citation rules, the extractor's
 known traps, and the non-hardcoding guarantee.
+
+## 🔗 Correlation Layer & API (`backend/correlator.py`, `backend/main.py`)
+
+The correlator turns the four raw source files of a patient into one sortable
+timeline that the reasoning engine can cite, and the API exposes it.
+
+### What the correlator produces
+
+* **One ordered timeline.** Every record keeps its `source_file` and
+  `occurred_at`, so any finding can be cited as `[vitals.csv, Day 2, 09:30]`.
+* **Reference-range deviations.** Each numeric measurement is compared with an
+  adult reference interval and reported with its `status` (`low`/`normal`/`high`),
+  `deviation`, `relative_deviation` (deviation as a fraction of the reference
+  span, so a fever outranks a marginal blood-pressure rise) and `severity`.
+* **Noise filtering.** Supportive items (vitamins, supplements, saline), records
+  with no populated values and prescriptions dispensed more than 90 days before
+  the first clinical observation are excluded from the evidence chain. Readings
+  taken from an excluded record are dropped with it, so a supplement row that
+  happens to carry a numeric column cannot masquerade as an anomaly.
+* **Graceful degradation.** Missing files, blank or unparsable values, mixed
+  relative/absolute timestamps and invalid dates are reported as `warnings`
+  instead of raised as errors.
+
+Both data shapes in `data/` are supported without configuration: the absolute
+ISO layout (`case_1`…`case_3`) and the relative one (`case_01`, with
+`"Day 1, 08:00"` timestamps and `118/76` blood pressure). Beyond ISO 8601 the
+loader also accepts `2023-01-02 09:00`, `01.02.2023 08:00` and
+`01/02/2023 08:00`, UTF-8 files with a BOM, and `;`- or tab-delimited CSV
+exports — judge uploads rarely match the sample layout exactly.
+
+About 60 spelling variants (`hr`, `bp_systolic`, `spo2`, `cpk`, …) are mapped
+onto canonical metrics, and `occurred_at`, `timestamp`, `time`, `datetime` and
+`recorded_at` are all accepted as the time column.
+
+### Endpoints
+
+```bash
+uvicorn backend.main:app --reload
+```
+
+Open `http://127.0.0.1:8000/docs` for the interactive API documentation.
+
+| Method | Path | Returns |
+| --- | --- | --- |
+| `GET` | `/cases` | Every case with its available and missing source files |
+| `GET` | `/cases/{case_id}/timeline` | The correlated timeline: events, measurements, anomalies, filtered noise, warnings |
+| `POST` | `/diagnose/{case_id}` | The `mock_response.json` contract |
+| `POST` | `/cases` | The same contract, for sources uploaded at request time |
+| `POST` | `/cases/timeline` | The correlation of uploaded sources |
+
+`case_id` is validated against `^case_[a-zA-Z0-9_-]+$` and resolved inside
+`data/`, so a crafted id cannot escape the directory.
+
+### Diagnosing a case you supply
+
+Send the source files as multipart form data under the `files` field. Only the
+four known names are accepted, each at most 5 MB, and the files are correlated
+in a throwaway directory that is removed afterwards, so nothing is written into
+the repository.
+
+```bash
+curl -X POST "http://127.0.0.1:8000/cases?case_id=case_judge" \
+  -F "files=@vitals.csv" \
+  -F "files=@lab_results.json" \
+  -F "files=@pharmacy_prescriptions.csv" \
+  -F "files=@doctor_notes.txt"
+```
+
+A partial upload still produces a correlation: whatever is absent is listed in
+`missing_sources`. Unknown names, duplicate names and an invalid `case_id` are
+rejected with `400`.
+
+### Correlation tests
+
+```bash
+python -m pytest tests/test_backend.py -q
+```
+
+Covering timeline ordering and provenance, deviation direction and severity,
+noise filtering (including the two ways a noise record could leak a reading),
+locale date formats, `;`/tab exports, upload validation, traversal safety, both
+data shapes and the shared JSON contract.
+
+### Which reasoning layer answers
+
+`POST /diagnose/*` calls `backend.reasoning.run_reasoning` — the three-agent
+pipeline described above — with the correlated timeline. The pipeline regroups
+the timeline back into per-file lists, so the API and the CLI diagnose the same
+data the same way.
+
+`DR_HOUSE_REASONER=deterministic` swaps in `backend/reasoning_deterministic.py`,
+a small symbolic scorer kept for comparison and for environments where the LLM
+extras are unavailable. It is not the default.
+
+```bash
+python -m pytest -q          # 86 tests: correlation + reasoning together
+```

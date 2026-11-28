@@ -1,4 +1,4 @@
-# Dr. House — Challenge #2
+﻿# Dr. House — Challenge #2
 # Install:  pip install -r requirements.txt
 #
 # The reasoning engine (backend/) is deliberately stdlib-only so it runs on a
@@ -21,6 +21,7 @@ pandas>=2.0.0
 
 # --- Backend API (backend/main.py) ---------------------------------------- #
 fastapi>=0.110.0
+python-multipart>=0.0.9
 uvicorn[standard]>=0.27.0
 httpx>=0.27.0
 

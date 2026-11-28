@@ -667,9 +667,13 @@ def diagnose_payload(
     enriched = dict(payload)
     if patient_id and "patient_id" not in enriched:
         enriched["patient_id"] = patient_id
-    case_id = enriched.get("patient_id") or enriched.get("case_id")
+    if "patient_id" not in enriched and enriched.get("case_id"):
+        enriched["patient_id"] = enriched["case_id"]
     engine = ReasoningEngine(mode=mode, config=config)
-    return engine.diagnose(case_id, payload=enriched).response
+    # The payload is the only source here. Passing the id as ``case`` would let
+    # the loader resolve a same-named folder and merge its files into the
+    # payload, so a supplied timeline would silently pick up disk data.
+    return engine.diagnose(payload=enriched).response
 
 
 #: ``CaseTimeline.as_dict()`` reports vitals under metric names that differ from
