@@ -26,7 +26,8 @@ import json
 import os
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 __all__ = [
     "LLMConfig",
@@ -38,6 +39,27 @@ __all__ = [
 
 #: Model names that indicate a local server which needs no API key.
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal")
+
+#: Provider defaults keyed by the environment variable carrying its token. Lets a
+#: bare ``GROQ_API_KEY`` work without also spelling out the endpoint and model,
+#: and — more importantly — keeps a Groq token from ever being paired with an
+#: OpenAI model name. Order matters: the first variable found wins.
+_PROVIDER_DEFAULTS: Sequence[Tuple[Tuple[str, ...], str, str]] = (
+    (("LLM_API_KEY",), "", ""),
+    (("OPENAI_API_KEY",), "https://api.openai.com/v1", "gpt-4o-mini"),
+    (("GROQ_API_KEY",), "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    (
+        ("TOGETHER_API_KEY",),
+        "https://api.together.xyz/v1",
+        "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    ),
+    (("DEEPSEEK_API_KEY",), "https://api.deepseek.com/v1", "deepseek-chat"),
+    (
+        ("OPENROUTER_API_KEY",),
+        "https://openrouter.ai/api/v1",
+        "openai/gpt-4o-mini",
+    ),
+)
 
 
 class LLMError(RuntimeError):
@@ -74,6 +96,77 @@ def _env_bool(name: str, default: bool) -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on", "y"}
 
 
+#: Variables this module cares about, used to decide what a ``.env`` may fill in.
+_ENV_KEYS = (
+    "LLM_BASE_URL",
+    "LLM_API_KEY",
+    "LLM_MODEL",
+    "LLM_TIMEOUT",
+    "LLM_TEMPERATURE",
+    "LLM_MAX_TOKENS",
+    "LLM_JSON_MODE",
+    "LLM_RETRIES",
+    "LLM_HEADERS",
+    "OPENAI_BASE_URL",
+    "OPENAI_API_KEY",
+    "OPENAI_MODEL",
+    "GROQ_API_KEY",
+    "TOGETHER_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "OPENROUTER_API_KEY",
+)
+
+_DOTENV_LOADED = False
+
+
+def load_dotenv(path: Optional[Path] = None) -> Dict[str, str]:
+    """Read a ``.env`` file into ``os.environ``, without overriding real values.
+
+    Keeping the credentials in an untracked ``.env`` (already in ``.gitignore``)
+    is safer than exporting them in a shell, and it survives a new terminal. A
+    real environment variable always wins, so CI and the shell keep control.
+    Returns only the keys that were actually applied.
+    """
+    global _DOTENV_LOADED
+    if path is None:
+        path = Path(__file__).resolve().parents[1] / ".env"
+    elif isinstance(path, str):
+        path = Path(path)
+    applied: Dict[str, str] = {}
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        _DOTENV_LOADED = True
+        return applied
+
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.lower().startswith("export "):
+            line = line[7:].strip()
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or not key or key not in _ENV_KEYS:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
+            value = value[1:-1]
+        if os.environ.get(key, "").strip():
+            continue  # A real environment variable takes precedence.
+        os.environ[key] = value
+        applied[key] = value
+
+    _DOTENV_LOADED = True
+    return applied
+
+
+def ensure_dotenv() -> None:
+    """Load ``.env`` once per process (a no-op on later calls)."""
+    if not _DOTENV_LOADED:
+        load_dotenv()
+
+
 @dataclass
 class LLMConfig:
     """Resolved endpoint configuration."""
@@ -90,6 +183,8 @@ class LLMConfig:
 
     @classmethod
     def from_env(cls, environ: Optional[Mapping[str, str]] = None) -> "LLMConfig":
+        if environ is None:
+            ensure_dotenv()
         env = environ if environ is not None else os.environ
         base_url = (env.get("LLM_BASE_URL") or env.get("OPENAI_BASE_URL") or "").strip()
         api_key = (
@@ -103,11 +198,18 @@ class LLMConfig:
         ).strip()
         model = (env.get("LLM_MODEL") or env.get("OPENAI_MODEL") or "").strip()
 
-        # Derive the endpoint from a bare provider key when only that was supplied.
+        # Derive the endpoint and a sensible model from whichever provider token
+        # was supplied, so a lone OPENAI_API_KEY / GROQ_API_KEY is enough.
+        if api_key and (not base_url or not model):
+            for names, provider_url, provider_model in _PROVIDER_DEFAULTS:
+                if not provider_url:
+                    continue  # LLM_API_KEY is generic: the URL must be explicit.
+                if any((env.get(name) or "").strip() for name in names):
+                    base_url = base_url or provider_url
+                    model = model or provider_model
+                    break
         if not base_url and model:
             base_url = "https://api.openai.com/v1"
-        if not model:
-            model = "gpt-4o-mini" if api_key and not base_url else ""
 
         headers: Dict[str, str] = {}
         raw_headers = (env.get("LLM_HEADERS") or "").strip()

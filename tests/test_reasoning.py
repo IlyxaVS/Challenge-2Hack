@@ -18,6 +18,7 @@ The tests are grouped by the property they protect:
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -39,6 +40,7 @@ from backend.contract import (
     validate_response,
 )
 from backend.features import canonical_lab_name, extract_features
+from backend.llm_client import LLMConfig, load_dotenv
 from backend.medical_kb import (
     FALSE_LEAD_TEMPLATES,
     ROOT_CAUSE_TEMPLATES,
@@ -329,6 +331,54 @@ def test_a_correlator_timeline_is_reasoned_not_degraded() -> None:
     note_links = [e for e in response["evidence_chain"] if "doctor_notes" in e]
     assert note_links, response["evidence_chain"]
     assert note_links[0].count("Day 1, 09:00") == 1, note_links[0]
+
+
+def test_a_bare_provider_key_infers_endpoint_and_model() -> None:
+    """The obvious attempt — only OPENAI_API_KEY — must actually configure."""
+    config = LLMConfig.from_env({"OPENAI_API_KEY": "sk-test"})
+    assert config.is_configured
+    assert config.base_url == "https://api.openai.com/v1"
+    assert config.model == "gpt-4o-mini"
+
+
+def test_a_groq_key_never_pairs_with_an_openai_model() -> None:
+    config = LLMConfig.from_env({"GROQ_API_KEY": "gsk-test"})
+    assert config.is_configured
+    assert "groq.com" in config.base_url
+    assert config.model.startswith("llama")
+
+
+def test_a_generic_llm_api_key_still_requires_an_explicit_url() -> None:
+    """LLM_API_KEY is provider-agnostic, so there is nothing safe to infer."""
+    config = LLMConfig.from_env({"LLM_API_KEY": "x"})
+    assert not config.is_configured
+
+
+def test_dotenv_fills_gaps_but_never_overrides_the_shell(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\nGROQ_API_KEY=\"gsk-from-file\"\nexport LLM_MODEL=llama-3.3-70b-versatile\n"
+        "UNRELATED=nope\n",
+        encoding="utf-8",
+    )
+
+    saved = {k: os.environ.pop(k, None) for k in ("GROQ_API_KEY", "LLM_MODEL", "UNRELATED")}
+    try:
+        applied = load_dotenv(env_file)
+        assert applied["GROQ_API_KEY"] == "gsk-from-file"
+        assert os.environ["LLM_MODEL"] == "llama-3.3-70b-versatile"
+        assert "UNRELATED" not in os.environ  # not one of our variables
+
+        os.environ["GROQ_API_KEY"] = "gsk-from-shell"
+        reloaded = load_dotenv(env_file)
+        assert "GROQ_API_KEY" not in reloaded
+        assert os.environ["GROQ_API_KEY"] == "gsk-from-shell"
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
 
 
 def test_a_case_missing_its_trigger_prescription_still_reasons(tmp_path: Path) -> None:
