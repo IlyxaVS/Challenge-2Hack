@@ -564,10 +564,15 @@ def run_reasoning(timeline: CaseTimeline) -> dict[str, Any]:
     obvious = _obvious_hypothesis(anomalies)
     if obvious is not None:
         syndrome, matched_readings = obvious
+        measured_citations = "; ".join(
+            f"{item.summary.rstrip('.')} {_citation_of(item)}"
+            for item in matched_readings
+        )
         alternative = (
             f"The best-supported exposure in the record ({root_cause['diagnosis']}) "
             f"already explains {' and '.join(item.label.lower() for item in matched_readings)} "
-            f"better than an isolated {syndrome.hypothesis.split('/')[0].strip().lower()}."
+            f"better than an isolated {syndrome.hypothesis.split('/')[0].strip().lower()}. "
+            f"Readings that made it the obvious call: {measured_citations}."
             if root_cause and best is not None
             else None
         )
@@ -595,15 +600,22 @@ def run_reasoning(timeline: CaseTimeline) -> dict[str, Any]:
                 for lead in false_leads
             ):
                 continue
+            competitor_citation = (
+                f"[{competitor_event.source_file}, "
+                f"{competitor_event.occurred_at or 'time unavailable'}]"
+            )
+            winner_citation = (
+                f"[{event.source_file}, {event.occurred_at or 'time unavailable'}]"
+            )
             false_leads.append(
                 {
                     "hypothesis": competitor_profile.diagnosis,
                     "initial_confidence": _confidence(competitor_score, 0),
                     "refutation_reason": (
                         f"{_medication_event(competitor_event) or 'This medication'} at "
-                        f"{competitor_event.occurred_at or 'an unrecorded time'} does not "
-                        f"account for as many measured deviations as "
-                        f"{_medication_event(event) or profile.diagnosis}: "
+                        f"{competitor_citation} does not account for as many measured "
+                        f"deviations as {_medication_event(event) or profile.diagnosis} "
+                        f"at {winner_citation}: "
                         f"{'; '.join(reasons) if reasons else 'no supporting finding'}."
                     ),
                 }

@@ -38,6 +38,15 @@ SOURCE_FILES = (
 )
 TIME_COLUMNS = ("occurred_at", "timestamp", "time", "datetime", "recorded_at")
 RELATIVE_TIME = re.compile(r"^day\s+(\d+)\s*,\s*(\d{1,2}):(\d{2})$", re.IGNORECASE)
+# Timestamp layouts beyond ISO 8601, which judges' uploads often use. Each
+# pattern carries the directive it is parsed with.
+EXTRA_TIME_FORMATS = (
+    (re.compile(r"^\d{1,2}[./]\d{1,2}[./]\d{4}(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$"),
+     ("%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S", "%d.%m.%Y", "%d/%m/%Y %H:%M",
+      "%d/%m/%Y %H:%M:%S", "%d/%m/%Y")),
+    (re.compile(r"^\d{4}-\d{1,2}-\d{1,2} \d{1,2}:\d{2}(?::\d{2})?$"),
+     ("%Y-%m-%d %H:%M", "%Y-%m-%d %H:%M:%S")),
+)
 NUMERIC_VALUE = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
 BLOOD_PRESSURE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
 
@@ -321,6 +330,24 @@ def _normalize_key(key: Any) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(key).strip().lower()).strip("_")
 
 
+def _parse_absolute(value: str) -> datetime | None:
+    """Parse an absolute timestamp in ISO 8601 or a common alternative layout."""
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        pass
+
+    for pattern, directives in EXTRA_TIME_FORMATS:
+        if not pattern.fullmatch(value):
+            continue
+        for directive in directives:
+            try:
+                return datetime.strptime(value, directive)
+            except ValueError:
+                continue
+    return None
+
+
 def _parse_time(value: str) -> tuple[int, float] | None:
     """Return ``(kind, sortable_seconds)``; kind 0=relative, 1=naive, 2=aware."""
     relative_match = RELATIVE_TIME.fullmatch(value)
@@ -330,9 +357,8 @@ def _parse_time(value: str) -> tuple[int, float] | None:
             return None
         return (0, (day - 1) * 86400 + hour * 3600 + minute * 60)
 
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+    parsed = _parse_absolute(value)
+    if parsed is None:
         return None
 
     if parsed.tzinfo is None:
@@ -361,10 +387,23 @@ def _absolute_datetime(value: str | None) -> datetime | None:
     text = value.strip()
     if RELATIVE_TIME.fullmatch(text):
         return None
-    try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+    return _parse_absolute(text)
+
+
+def _epoch_seconds(value: str | None) -> float | None:
+    """Absolute timestamp as sortable seconds.
+
+    Naive timestamps are read as UTC so that a case mixing timezone-aware and
+    timezone-naive records still yields a comparable age for every record.
+    Relative (``Day 1, 14:00``) timestamps have no absolute position and return
+    ``None``.
+    """
+    moment = _absolute_datetime(value)
+    if moment is None:
         return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.timestamp()
 
 
 def _clean_value(value: Any) -> Any:
@@ -497,7 +536,7 @@ def _evaluate(
 
 def _noise_reason(
     event: TimelineEvent,
-    first_clinical_moment: datetime | None,
+    first_clinical_epoch: float | None,
 ) -> str | None:
     if event.event_type in CLINICAL_EVENT_TYPES:
         return None
@@ -512,13 +551,9 @@ def _noise_reason(
     if any(keyword in medication for keyword in SUPPLEMENT_KEYWORDS):
         return "routine supplement or supportive item without diagnostic signal"
 
-    dispensed = _absolute_datetime(event.occurred_at)
-    if dispensed is not None and first_clinical_moment is not None:
-        if dispensed.tzinfo is not None and first_clinical_moment.tzinfo is None:
-            dispensed = dispensed.replace(tzinfo=None)
-        elif dispensed.tzinfo is None and first_clinical_moment.tzinfo is not None:
-            first_clinical_moment = first_clinical_moment.replace(tzinfo=None)
-        age_days = (first_clinical_moment - dispensed).total_seconds() / 86400
+    dispensed = _epoch_seconds(event.occurred_at)
+    if dispensed is not None and first_clinical_epoch is not None:
+        age_days = (first_clinical_epoch - dispensed) / 86400
         if age_days > STALE_PRESCRIPTION_DAYS:
             return (
                 f"dispensed {age_days:.0f} days before the first clinical "
@@ -528,13 +563,35 @@ def _noise_reason(
     return None
 
 
+def _read_csv_frame(source_path: Path) -> pd.DataFrame:
+    """Read a CSV, falling back to delimiter sniffing for ``;`` and tab exports."""
+    frame = pd.read_csv(source_path)
+    if any(column in frame.columns for column in TIME_COLUMNS):
+        return frame
+    # A single unnamed column means the real delimiter was not a comma, which is
+    # what Excel produces for European locales (``;``) and for TSV exports.
+    if len(frame.columns) > 1 and not all(
+        isinstance(column, str) and column.startswith("Unnamed")
+        for column in frame.columns
+    ):
+        return frame
+    for delimiter in (";", "\t", "|"):
+        try:
+            candidate = pd.read_csv(source_path, sep=delimiter)
+        except (pd.errors.ParserError, pd.errors.EmptyDataError):
+            continue
+        if any(column in candidate.columns for column in TIME_COLUMNS):
+            return candidate
+    return frame
+
+
 def _read_rows(
     source_path: Path, source_file: str, warnings: list[str]
-) -> list[tuple[dict[str, Any] | None, str | None]]:
-    """Return ``(details, occurred_at)`` pairs for a tabular source."""
+) -> list[tuple[dict[str, Any] | None, str | None, int]]:
+    """Return ``(details, occurred_at, source_row_number)`` per tabular record."""
     try:
         if source_file.endswith(".csv"):
-            frame = pd.read_csv(source_path)
+            frame = _read_csv_frame(source_path)
             time_column = next(
                 (column for column in TIME_COLUMNS if column in frame.columns), None
             )
@@ -566,7 +623,7 @@ def _read_rows(
         )
         return []
 
-    rows: list[tuple[dict[str, Any] | None, str | None]] = []
+    rows: list[tuple[dict[str, Any] | None, str | None, int]] = []
     for row_number, record in enumerate(records):
         if not isinstance(record, dict):
             warnings.append(f"{source_file} record {row_number + 1} is not an object.")
@@ -578,7 +635,9 @@ def _read_rows(
             if key != time_column
         }
         raw_time = _clean_value(record.get(time_column)) if time_column else None
-        rows.append((details, str(raw_time) if raw_time is not None else None))
+        rows.append(
+            (details, str(raw_time) if raw_time is not None else None, row_number)
+        )
     return rows
 
 
@@ -586,6 +645,13 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
     """Parse one case directory into an ordered, annotated timeline."""
     events: list[tuple[tuple[int, float, int], TimelineEvent]] = []
     measurements: list[tuple[tuple[int, float, int], str, Measurement]] = []
+    # ``(source_file, source_row)`` -> measurements taken from that record, so a
+    # record later classified as noise can drop its readings instead of letting
+    # them reach the reasoning module.
+    per_record: dict[tuple[str, int], list[int]] = {}
+    # Parallel to ``events``: which file record produced each event (``None`` for
+    # free-text notes, which never carry measurements).
+    event_records: list[tuple[str, int] | None] = []
     warnings: list[str] = []
     available_sources: list[str] = []
     missing_sources: list[str] = []
@@ -607,10 +673,10 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
                 if source_file in PRESCRIPTION_FILES
                 else "lab_result"
             )
-            for row_number, (details, occurred_at) in enumerate(rows):
+            for details, occurred_at, source_row in rows:
                 if details is None:
                     continue
-                key = _time_key(occurred_at, row_number)
+                key = _time_key(occurred_at, source_row)
                 events.append(
                     (
                         key,
@@ -623,8 +689,11 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
                         ),
                     )
                 )
+                indices = per_record.setdefault((source_file, source_row), [])
                 for column, measurement in _evaluate(details, source_file, occurred_at):
+                    indices.append(len(measurements))
                     measurements.append((key, column, measurement))
+                event_records.append((source_file, source_row))
             continue
 
         try:
@@ -656,6 +725,7 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
                     ),
                 )
             )
+            event_records.append(None)
 
     time_kinds = {key[0] for key, _ in events if key[0] < 3}
     if 0 in time_kinds and (1 in time_kinds or 2 in time_kinds):
@@ -681,24 +751,30 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
             "listed last."
         )
 
-    first_clinical_moment = min(
+    first_clinical_epoch = min(
         (
-            moment
+            epoch
             for _, event in events
             if event.event_type in CLINICAL_EVENT_TYPES
-            for moment in [_absolute_datetime(event.occurred_at)]
-            if moment is not None and moment.tzinfo is None
+            for epoch in [_epoch_seconds(event.occurred_at)]
+            if epoch is not None
         ),
         default=None,
     )
 
-    events.sort(key=lambda item: item[0])
+    # Sorting must carry each event's originating record, otherwise noise
+    # detection would be matched against the wrong row.
+    tagged = sorted(zip(events, event_records), key=lambda item: item[0][0])
     annotated = [
-        (key, replace(event, noise_reason=_noise_reason(event, first_clinical_moment)))
-        for key, event in events
+        (
+            key,
+            replace(event, noise_reason=_noise_reason(event, first_clinical_epoch)),
+            record,
+        )
+        for (key, event), record in tagged
     ]
 
-    noise = [event for _, event in annotated if event.noise_reason]
+    noise = [event for _, event, _ in annotated if event.noise_reason]
     if noise:
         warnings.append(
             f"{len(noise)} record(s) classified as noise and excluded from the "
@@ -710,10 +786,20 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
             )
         )
 
+    # Drop readings taken from a noise record, so a supplement row that happens
+    # to carry a numeric column cannot masquerade as a clinical anomaly.
+    dropped: set[int] = set()
+    for _, event, record in annotated:
+        if record is not None and event.noise_reason:
+            dropped.update(per_record.get(record, ()))
+    measurements = [
+        item for position, item in enumerate(measurements) if position not in dropped
+    ]
+
     measurements.sort(key=lambda item: (item[0], SEVERITY_ORDER[item[2].severity]))
     return CaseTimeline(
         case_id=case_id,
-        events=[event for _, event in annotated],
+        events=[event for _, event, _ in annotated],
         measurements=[measurement for _, _, measurement in measurements],
         available_sources=available_sources,
         missing_sources=missing_sources,

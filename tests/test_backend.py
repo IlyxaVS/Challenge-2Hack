@@ -250,3 +250,109 @@ def test_llm_reasoner_seam_receives_the_correlated_payload(monkeypatch):
     assert received["_case_id"] == "case_01"
     assert received["anomalies"]
     assert received["events"][0]["source_file"]
+
+
+def test_stale_prescription_is_filtered_for_both_timezone_styles(tmp_path):
+    """A >90 day old dispense is background history regardless of tz handling."""
+    for label, suffix in (("naive", ""), ("aware", "+00:00")):
+        case_dir = tmp_path / f"case_{label}"
+        case_dir.mkdir()
+        (case_dir / "vitals.csv").write_text(
+            f"timestamp,heart_rate\n2023-06-01T08:00:00{suffix},132\n", encoding="utf-8"
+        )
+        (case_dir / "pharmacy_prescriptions.csv").write_text(
+            "timestamp,medication,dosage\n"
+            f"2022-04-01T08:00:00{suffix},Warfarin,5\n",
+            encoding="utf-8",
+        )
+
+        timeline = load_case(case_dir, f"case_{label}")
+
+        assert [event.noise_reason for event in timeline.filtered_noise] == [
+            "dispensed 426 days before the first clinical observation; "
+            "treated as background medication history"
+        ], label
+
+
+def test_measurements_of_a_noise_record_never_reach_the_anomalies(tmp_path):
+    """A filtered supplement row must not smuggle a value into the AI payload."""
+    case_dir = _write_case(
+        tmp_path / "case_noise",
+        "timestamp,heart_rate\n2023-06-01T08:00:00,88\n",
+    )
+    (case_dir / "pharmacy_prescriptions.csv").write_text(
+        "timestamp,medication,heart_rate\n2023-06-01T09:00:00,Vitamin B12,190\n",
+        encoding="utf-8",
+    )
+
+    timeline = load_case(case_dir, "case_noise")
+
+    assert timeline.filtered_noise
+    # The legitimate vitals reading survives; the supplement's 190 bpm does not.
+    assert [measurement.source_file for measurement in timeline.measurements] == [
+        "vitals.csv"
+    ]
+    assert [measurement.value for measurement in timeline.anomalies] == []
+
+
+def test_every_conclusion_cites_a_source_file_and_time():
+    """The pitch grading rewards an evidence chain with [file, time] on every claim."""
+    for case_id in ("case_01", "case_1", "case_2", "case_3"):
+        timeline = load_case(main.DATA_DIR / case_id, case_id)
+        from backend.reasoning_deterministic import run_reasoning
+
+        diagnosis = run_reasoning(timeline)
+
+        for entry in diagnosis["evidence_chain"]:
+            assert "[" in entry and "]" in entry, (case_id, entry)
+        for lead in diagnosis["false_leads"]:
+            assert "[" in lead["refutation_reason"], (case_id, lead)
+        assert "[" in diagnosis["root_cause"]["hidden_trigger"], case_id
+
+
+def test_no_known_case_produces_the_same_diagnosis_as_another():
+    """Guards against a hardcoded answer: every case must read its own files."""
+    from backend.reasoning_deterministic import run_reasoning
+
+    diagnoses = {
+        case_id: run_reasoning(load_case(main.DATA_DIR / case_id, case_id))[
+            "root_cause"
+        ]["diagnosis"]
+        for case_id in ("case_01", "case_1", "case_2", "case_3")
+    }
+
+    # case_01 and case_1 are two encodings of the same patient, so the three
+    # distinct patients must still yield three distinct answers.
+    assert len(set(diagnoses.values())) >= 3, diagnoses
+    distinct_patients = {diagnoses[case_id] for case_id in ("case_01", "case_2", "case_3")}
+    assert len(distinct_patients) == 3, distinct_patients
+
+
+def test_common_locale_date_formats_are_ordered_not_dropped(tmp_path):
+    """A judge-uploaded case may use European dates instead of ISO 8601."""
+    case_dir = _write_case(
+        tmp_path / "case_eu",
+        "time,pulse,temp\n01.02.2023 08:00,88,36.6\n01.02.2023 20:00,141,39.4\n",
+    )
+
+    timeline = load_case(case_dir, "case_eu")
+
+    assert [event.occurred_at for event in timeline.events] == [
+        "01.02.2023 08:00",
+        "01.02.2023 20:00",
+    ]
+    assert not any("invalid timestamps" in warning for warning in timeline.warnings)
+    assert sorted(item.value for item in timeline.dominant_anomalies()) == [39.4, 141.0]
+
+
+def test_semicolon_and_tab_exports_are_read_like_comma_csv(tmp_path):
+    """European Excel exports use ';' and TSV uses tabs; both must parse."""
+    for label, delimiter in (("semi", ";"), ("tab", "\t")):
+        case_dir = _write_case(
+            tmp_path / f"case_{label}",
+            f"timestamp{delimiter}heart_rate\n2023-01-01T08:00{delimiter}132\n",
+        )
+
+        timeline = load_case(case_dir, f"case_{label}")
+
+        assert [item.value for item in timeline.anomalies] == [132.0], label

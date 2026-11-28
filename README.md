@@ -63,13 +63,17 @@ The correlator reads two layouts without code changes, so every case in `data/` 
 
 `occurred_at`, `timestamp`, `time`, `datetime` and `recorded_at` are all accepted as the time column, and about 60 spelling variants (`hr`, `bp_systolic`, `spo2`, `cpk`, …) are mapped onto canonical metrics.
 
+Judge-uploaded cases rarely match the sample layout exactly, so the loader also accepts ISO 8601, `2023-01-02 09:00`, `01.02.2023 08:00` and `01/02/2023 08:00` timestamps, UTF-8 files with a BOM, and `;`- or tab-delimited CSV exports. Anything it still cannot interpret becomes a warning instead of an exception.
+
 ## Signal vs. noise
 
 Records are excluded from the evidence chain, with the reason reported in `filtered_noise` and `warnings`:
 
 * supportive items — vitamins, supplements, saline, placebo;
-* prescriptions dispensed more than 90 days before the first clinical observation (background medication history);
+* prescriptions dispensed more than 90 days before the first clinical observation (background medication history), for both timezone-aware and timezone-naive timestamps;
 * records with no populated values.
+
+Measurements taken from an excluded record are dropped as well, so a supplement row that happens to carry a numeric column cannot masquerade as a clinical anomaly.
 
 Ordering problems are reported as warnings rather than raised as errors: missing or invalid timestamps (such records are listed last), mixed relative and absolute times, and mixed timezone-aware and naive timestamps.
 
