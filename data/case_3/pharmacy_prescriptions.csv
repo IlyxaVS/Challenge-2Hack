@@ -1,0 +1,5 @@
+timestamp,medication,dosage,unit,notes
+2022-12-28T09:15,Statin,20,mg,"Cholesterol control"
+2022-12-30T14:20,Antifungal,100,mg,"Treat fungal infection"
+2022-12-15T11:00,Vitamin B12,500,µg,"Supplement"
+2022-12-20T08:45,Amoxicillin,500,mg,"Prescribed for suspected infection"

@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+pandas
+pytest
+httpx
+streamlit
+requests
+openai
+altair

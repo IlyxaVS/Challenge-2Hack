@@ -1,0 +1,5 @@
+timestamp,medication,dosage,unit,notes
+2022-12-30T14:00,Atropine Eye Drops,1,ml,"Prescribed for mydriasis"
+2022-12-20T09:00,Paracetamol,500,mg,"Pain relief"
+2022-12-01T10:00,Vitamin C,1000,mg,"Supplement"
+2022-12-15T12:30,Ibuprofen,200,mg,"Anti-inflammatory"
