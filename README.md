@@ -226,5 +226,31 @@ a small symbolic scorer kept for comparison and for environments where the LLM
 extras are unavailable. It is not the default.
 
 ```bash
-python -m pytest -q          # 86 tests: correlation + reasoning together
+python -m pytest -q          # 88 tests: correlation + reasoning together
 ```
+
+## 🖥️ Dashboard (`frontend/app.py`)
+
+Streamlit UI over the same `data/` folders. It renders without a backend (it
+shows `mock_response.json`) and can call the API instead.
+
+```bash
+streamlit run frontend/app.py
+# Live API mode: start uvicorn first, then either tick "Live API" in the sidebar
+# or set the environment variables before launching:
+#   DR_HOUSE_USE_API=1
+#   DR_HOUSE_API_URL=http://127.0.0.1:8000
+```
+
+The vitals chart resolves columns through aliases, so it plots both data shapes
+(`timestamp`/`heart_rate`/`bp_systolic`/`bp_diastolic` and
+`occurred_at`/`heart_rate_bpm`/`blood_pressure_mmhg`), including splitting a
+combined `118/76` blood-pressure string. Series a case does not record are
+simply omitted from the chart.
+
+### Dashboard tests
+
+```bash
+python -m pytest tests/test_frontend.py -q
+```
+

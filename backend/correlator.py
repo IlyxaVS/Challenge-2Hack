@@ -50,6 +50,10 @@ EXTRA_TIME_FORMATS = (
 NUMERIC_VALUE = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
 BLOOD_PRESSURE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
 
+# ``=== 2026-03-11 11:15 | ED physician ===`` — the curated note layout, where
+# the header carries the timestamp and the body follows on the next lines.
+_NOTE_SECTION = re.compile(r"^\s*={2,}\s*(?P<header>[^=].*?)\s*={2,}\s*$")
+
 # Prescriptions dispensed longer ago than this are background medication
 # history rather than a trigger for the current episode.
 STALE_PRESCRIPTION_DAYS = 90
@@ -702,8 +706,26 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
             warnings.append(f"{source_file} could not be decoded as UTF-8: {exc}")
             continue
 
+        # Two note layouts are in use: one record per line
+        # (``Day 1, 08:10 | blurry vision``) and one record per ``===`` section
+        # whose body runs over several lines, as the curated cases are written.
+        sections: list[tuple[int, str | None, list[str]]] = []
+        open_section = False
         for row_number, line in enumerate(lines):
+            header = _NOTE_SECTION.match(line)
+            if header:
+                raw_time, _, source = header.group(1).partition(" | ")
+                occurred_at = (
+                    raw_time.strip() if _parse_time(raw_time.strip()) else None
+                )
+                label = source.strip() if occurred_at else header.group(1).strip()
+                sections.append((row_number, occurred_at, [label] if label else []))
+                open_section = True
+                continue
             if not line.strip():
+                continue
+            if open_section:
+                sections[-1][2].append(line.strip())
                 continue
             if " | " in line:
                 raw_time, note = line.split(" | ", maxsplit=1)
@@ -713,6 +735,12 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
                 warnings.append(
                     f"{source_file} line {row_number + 1} has no ' | ' timestamp separator."
                 )
+            sections.append((row_number, occurred_at, [note.strip()]))
+
+        for row_number, occurred_at, body in sections:
+            note = " ".join(part for part in body if part).strip()
+            if not note:
+                continue
             events.append(
                 (
                     _time_key(occurred_at, row_number),
@@ -720,8 +748,8 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
                         occurred_at=occurred_at,
                         source_file=source_file,
                         event_type="doctor_note",
-                        summary=note.strip(),
-                        details={"note": note.strip()},
+                        summary=note,
+                        details={"note": note},
                     ),
                 )
             )

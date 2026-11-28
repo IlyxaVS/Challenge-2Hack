@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import json
 
 import httpx
@@ -466,3 +466,49 @@ def test_upload_rejects_the_same_source_file_twice():
 
     assert response.status_code == 400
     assert "Duplicate" in response.json()["detail"]
+
+
+def test_sectioned_doctor_notes_keep_their_header_timestamp(tmp_path):
+    """The curated notes use ``=== <time> | <source> ===`` headers over multi-line
+    bodies. Each section must become one note that keeps the header timestamp, and
+    no body line may be reported as missing a timestamp separator."""
+    notes = (
+        "=== 2026-03-10 09:42 | GP telephone consultation (Dr. Svoboda) ===\n"
+        "Two weeks of headaches.\n"
+        "Works long hours.\n"
+        "\n"
+        "=== 2026-03-12 11:15 | ED physician ===\n"
+        "Metallic taste, tremor.\n"
+    )
+    case_dir = _write_case(
+        tmp_path / "case_sections",
+        "timestamp,heart_rate\n2026-03-10T09:40,74\n",
+        notes=notes,
+    )
+
+    timeline = load_case(case_dir, "case_sections")
+    note_events = [event for event in timeline.events if event.event_type == "doctor_note"]
+
+    assert [event.occurred_at for event in note_events] == [
+        "2026-03-10 09:42",
+        "2026-03-12 11:15",
+    ]
+    assert "Two weeks of headaches. Works long hours." in note_events[0].summary
+    assert not any("timestamp separator" in warning for warning in timeline.warnings)
+
+
+def test_sectioned_doctor_notes_without_a_timestamp_keep_the_header_as_a_label(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_unlabelled",
+        "timestamp,heart_rate\n2026-03-10T09:40,74\n",
+        notes="=== Nursing handover ===\nPatient settled overnight.\n",
+    )
+
+    timeline = load_case(case_dir, "case_unlabelled")
+    note_events = [event for event in timeline.events if event.event_type == "doctor_note"]
+
+    assert len(note_events) == 1
+    assert note_events[0].occurred_at is None
+    assert "Nursing handover" in note_events[0].summary
+    assert not any("timestamp separator" in warning for warning in timeline.warnings)
+
