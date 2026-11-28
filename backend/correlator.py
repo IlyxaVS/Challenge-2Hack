@@ -805,3 +805,44 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
         missing_sources=missing_sources,
         warnings=warnings,
     )
+
+
+def parse_case(case_dir: Path) -> dict[str, Any]:
+    """Return the raw per-file view that ``backend.reasoning`` expects.
+
+    ``load_case`` produces the correlated, aggregated timeline; the reasoning
+    engine's compatibility entry point also accepts the older flat layout
+    (``vitals`` / ``lab_results`` / ``pharmacy`` / ``doctor_notes``). Keeping both
+    means either module can be driven directly, with no second parser.
+    """
+    data: dict[str, Any] = {}
+
+    vitals_path = case_dir / "vitals.csv"
+    if vitals_path.is_file():
+        try:
+            data["vitals"] = pd.read_csv(vitals_path).to_dict(orient="records")
+        except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError):
+            data["vitals"] = []
+
+    lab_path = case_dir / "lab_results.json"
+    if lab_path.is_file():
+        try:
+            data["lab_results"] = json.loads(lab_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            data["lab_results"] = []
+
+    pharmacy_path = case_dir / "pharmacy_prescriptions.csv"
+    if pharmacy_path.is_file():
+        try:
+            data["pharmacy"] = pd.read_csv(pharmacy_path).to_dict(orient="records")
+        except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError):
+            data["pharmacy"] = []
+
+    notes_path = case_dir / "doctor_notes.txt"
+    if notes_path.is_file():
+        try:
+            data["doctor_notes"] = notes_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            data["doctor_notes"] = ""
+
+    return data

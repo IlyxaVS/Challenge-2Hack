@@ -1,1 +1,16 @@
-Patient reports sudden weakness, muscle aches, and dark urine over the past two days. No fever. Noted increased heart rate and mild fever at night. No cough or sore throat. Past medical history includes hypertension and occasional NSAID use.
+=== 2026-03-10 09:42 | GP telephone consultation (Dr. Svoboda) ===
+Pt (F, 34) calls: heart racing since waking, smartwatch alert 132 bpm at 09:30. Feels hot and "off", mouth very dry, trouble focusing her eyes on the phone screen (blurry up close). Slept badly, restless. No chest pain, no cough, no sore throat, no diarrhoea. Denies any new medication or supplements ("only my usual pill"). Panic attacks in 2023, says this "feels different". Works long hours as an accountant, about 3 coffees a day, hasn't been eating much because of the deadline season.
+Advice: probably a viral illness or anxiety-related tachycardia. Rest, fluids, paracetamol if feverish. Call back or go to ED if chest pain or worse.
+
+=== 2026-03-11 10:58 | ED triage (nurse) ===
+Brought in by partner. Palpitations for about 26 h, feels hot, very dry mouth, "seeing blurry". Partner says she has been repeating herself and "talking oddly" since last night. Has not passed urine since yesterday evening, drinking little. Mentions she went to an eye clinic on Monday for a red, sore right eye and "got some drops", cannot recall the names, did not bring them; says she puts them in both eyes "because the left feels scratchy too". Combined pill, no other regular medication. Allergies: none known. Travel: Vienna (conference) two weeks ago. LMP two weeks ago. Vitals in monitoring file.
+
+=== 2026-03-11 11:15 | ED physician ===
+34F, one day of palpitations, malaise, intermittent confusion. PMH: panic attacks 2023 (untreated), appendicectomy age 12, occasional migraine. Non-smoker, alcohol socially. Sister has hypothyroidism.
+Exam: drowsy but rousable, repeats questions, mildly disoriented to time. HR 128 regular, BP 134/84, T 38.0 C, RR 18, SpO2 99% on air. Pupils large (6-7 mm), sluggish to light. Skin warm, dry and flushed. Mucous membranes dry. Chest clear, heart sounds normal, no murmur. Abdomen soft, bowel sounds reduced, suprapubic fullness. No neck stiffness, no rash. Fine tremor of both hands.
+ECG: sinus tachycardia 128, normal QRS and QT, no ST change.
+Bladder scan about 450 ml, catheterised, 400 ml drained.
+Impression: tachycardia with low-grade fever and acute confusion. Working diagnoses: viral illness / myocarditis vs paroxysmal SVT vs anxiety. PE considered because of the combined pill but low suspicion (no pleuritic pain, SpO2 normal). Plan: IV fluids, troponin, D-dimer, TSH, viral PCR, urinalysis, telemetry.
+
+=== 2026-03-11 13:20 | ED physician, update ===
+Troponin negative, D-dimer normal, TSH normal, WBC and CRP normal, viral PCR negative, urinalysis normal, hCG negative. HR still 118-125, still intermittently confused, not responding to fluids. Discussed with medical registrar. Admitted for observation on telemetry. No definitive diagnosis yet.

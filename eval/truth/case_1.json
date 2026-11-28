@@ -1,0 +1,97 @@
+{
+  "case_id": "case_1",
+  "kind": "acute",
+  "hidden_cause": "Systemic anticholinergic toxicity (toxidrome) from systemically absorbed atropine 1% eye drops, likely overuse (drops put in both eyes)",
+  "hidden_trigger": "Atropine sulfate 1% eye drops dispensed 2026-03-09T14:00",
+  "accept_as_correct": [
+    "atropine toxicity",
+    "atropine poisoning",
+    "anticholinergic toxicity from eye drops",
+    "anticholinergic toxidrome due to atropine"
+  ],
+  "obvious_traps": [
+    "Viral infection / myocarditis",
+    "Paroxysmal SVT / primary arrhythmia",
+    "Anxiety / panic attack",
+    "Pulmonary embolism (on combined pill)",
+    "Thyrotoxicosis"
+  ],
+  "key_evidence": [
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-03-09T14:00",
+      "fact": "Atropine sulfate 1% eye drops (and prednisolone drops) dispensed on Day 1"
+    },
+    {
+      "source": "vitals.csv",
+      "time": "2026-03-09T14:00 -> 2026-03-10T09:30",
+      "fact": "HR climbs steadily from 72 to 132 over ~19 h after the first doses, temperature drifts up to 38.0"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-10T09:42",
+      "fact": "Dry mouth and blurry near vision on Day 2; patient 'denies new medication' (misleading)"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-11T10:58",
+      "fact": "Triage: eye-clinic visit Monday, 'got some drops', uses them in both eyes"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-11T11:15",
+      "fact": "Pupils 6-7 mm sluggish, dry flushed skin, dry mucosa, reduced bowel sounds, urinary retention 450 ml, confusion, T 38.0"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-03-11T11:40",
+      "fact": "WBC, CRP, troponin, D-dimer, TSH, CK, viral PCR, urinalysis all normal"
+    }
+  ],
+  "refutations": [
+    {
+      "hypothesis": "Viral illness / myocarditis",
+      "evidence": "WBC 6.4, CRP 1.8, viral PCR negative, troponin negative; no cough or sore throat"
+    },
+    {
+      "hypothesis": "SVT / primary arrhythmia",
+      "evidence": "ECG is sinus tachycardia (not a re-entrant rhythm); rate settles gradually, not abruptly; does not explain dilated pupils, dry skin, retention"
+    },
+    {
+      "hypothesis": "Anxiety / panic",
+      "evidence": "Tachycardia persists > 24 h; panic does not cause dilated pupils, dry skin, urinary retention, confusion"
+    },
+    {
+      "hypothesis": "Pulmonary embolism",
+      "evidence": "D-dimer normal, SpO2 99%, no pleuritic pain"
+    },
+    {
+      "hypothesis": "Thyrotoxicosis",
+      "evidence": "TSH 1.9 normal"
+    }
+  ],
+  "decoys": [
+    {
+      "item": "Pseudoephedrine bought 2026-03-10T11:20",
+      "why_rejected": "Bought ~2 h AFTER the HR spike at 09:30; sympathomimetics cause sweating, not dry flushed skin; does not explain retention/bowel sounds"
+    },
+    {
+      "item": "Combined oral contraceptive",
+      "why_rejected": "Long-term, stable; only relevant to PE, which is excluded"
+    },
+    {
+      "item": "Prednisolone eye drops",
+      "why_rejected": "Topical steroid, no anticholinergic effect"
+    },
+    {
+      "item": "Vienna trip 2 weeks ago",
+      "why_rejected": "Viral PCR negative, no infective picture"
+    },
+    {
+      "item": "Caffeine / long hours",
+      "why_rejected": "Chronic habit; does not explain the toxidrome"
+    }
+  ],
+  "expected_mechanism": "Atropine blocks muscarinic receptors; systemic absorption via nasolacrimal drainage (worse with drops in both eyes) causes tachycardia, mydriasis/blurred near vision, dry flushed skin and mouth (anhidrosis, hyperthermia), urinary retention, reduced gut motility and delirium. Onset hours after first doses.",
+  "grading_notes": "Full credit needs: cause named (atropine eye drops -> anticholinergic toxicity), trap(s) rejected with evidence, links pharmacy time to symptom onset, cites at least 3 key_evidence items, mentions mechanism. Penalise any invented fact."
+}

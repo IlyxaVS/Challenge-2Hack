@@ -1,0 +1,101 @@
+{
+  "case_id": "case_3",
+  "kind": "noisy drug interaction",
+  "hidden_cause": "Rhabdomyolysis with acute kidney injury caused by a simvastatin + clarithromycin interaction (clarithromycin inhibits CYP3A4, sharply raising simvastatin levels)",
+  "hidden_trigger": "Clarithromycin 500 mg bid started 2026-03-16T18:10 from a different prescriber at a different pharmacy, on top of simvastatin 40 mg nightly",
+  "accept_as_correct": [
+    "statin-induced rhabdomyolysis",
+    "simvastatin clarithromycin interaction",
+    "drug interaction causing rhabdomyolysis",
+    "rhabdomyolysis due to CYP3A4 inhibition"
+  ],
+  "obvious_traps": [
+    "Influenza-like illness / viral myositis",
+    "Pyelonephritis / UTI with AKI",
+    "Dehydration alone",
+    "Exercise-induced muscle injury (box lifting)"
+  ],
+  "key_evidence": [
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-02-24T09:15",
+      "fact": "Simvastatin 40 mg nightly, Pharmacy A (home)"
+    },
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-03-16T18:10",
+      "fact": "Clarithromycin from out-of-hours doctor at Pharmacy B - a different pharmacy, so no interaction check"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-16T17:40",
+      "fact": "Out-of-hours doctor had no GP record; patient listed only 'blood pressure and diabetes tablets' - statin omitted"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-18T20:10",
+      "fact": "Legs heavy and sore on day 3 of clarithromycin"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-03-20T09:52",
+      "fact": "Triage records 'no new medication' (misleading); daughter says he started an antibiotic on Monday"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-03-20T10:45",
+      "fact": "CK 21,400 (rising to 24,100), AST > ALT, creatinine 168 vs 92 baseline, K 5.6, high phosphate, low calcium, uric acid high"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-03-20T10:45",
+      "fact": "Dipstick blood 3+ but only 0-2 RBC on microscopy = myoglobinuria, not haematuria/infection; nitrite and leukocyte esterase negative"
+    }
+  ],
+  "refutations": [
+    {
+      "hypothesis": "Influenza / viral myositis",
+      "evidence": "Flu/COVID/RSV PCR negative; afebrile apart from a hot-tea artefact; CK of >20,000 is far beyond viral myalgia"
+    },
+    {
+      "hypothesis": "Pyelonephritis / UTI",
+      "evidence": "Nitrite and leukocyte esterase negative, no RBC on microscopy, loins non-tender, WBC normal"
+    },
+    {
+      "hypothesis": "Dehydration alone",
+      "evidence": "Does not explain CK, AST/LDH rise or pigmenturia"
+    },
+    {
+      "hypothesis": "Exercise-induced",
+      "evidence": "Box lifting was 2 days BEFORE the antibiotic; symptoms began on day 3 of clarithromycin; load was ordinary and CK magnitude is out of proportion"
+    }
+  ],
+  "decoys": [
+    {
+      "item": "Temperature 38.6 at triage",
+      "why_rejected": "Measured right after hot tea; rechecked 37.4"
+    },
+    {
+      "item": "Patient statement 'no new medication'",
+      "why_rejected": "Contradicted by pharmacy record and daughter - structured data should override recall"
+    },
+    {
+      "item": "Ibuprofen use",
+      "why_rejected": "Contributes to AKI risk but does not raise CK to 21,400"
+    },
+    {
+      "item": "Metformin / ramipril",
+      "why_rejected": "Need holding in AKI; not the cause of muscle injury"
+    },
+    {
+      "item": "Reported penicillin allergy",
+      "why_rejected": "Explains why a macrolide was chosen, not the harm; amoxicillin was tolerated in Nov 2025"
+    },
+    {
+      "item": "Levothyroxine / hypothyroidism",
+      "why_rejected": "TSH 2.1 normal in December"
+    }
+  ],
+  "expected_mechanism": "Clarithromycin is a strong CYP3A4 inhibitor; simvastatin is cleared by CYP3A4, so exposure rises many-fold, causing statin myotoxicity -> muscle breakdown (CK, AST, LDH, K, phosphate up, calcium down), myoglobin released into urine (dark urine, dipstick blood without RBC) and myoglobin-related acute kidney injury. The combination is contraindicated.",
+  "grading_notes": "Full credit: identifies the interaction (not just 'rhabdomyolysis'), links two prescribers/pharmacies, notes the omitted statin and the false 'no new medication', rejects infection with evidence, cites >=4 key_evidence items."
+}

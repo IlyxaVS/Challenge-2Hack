@@ -1,1 +1,17 @@
-Patient presents with sudden weakness, muscle pain, and dark urine. No fever. Elevated heart rate and high temperature noted. No respiratory symptoms. History includes statin use and recent antifungal prescription. Possible statin-induced rhabdomyolysis.
+=== 2026-03-16 17:40 | Out-of-hours clinic (Dr. Mrazek) ===
+M, 67. Five days of productive cough (yellow sputum), mild breathlessness on exertion, no fever, no chest pain. Ex-smoker (stopped 2015). Exam: scattered expiratory wheeze, no crackles, SpO2 96% on air, T 37.2. States he is "allergic to penicillin, rash as a child". Current medication per patient: "the blood pressure tablet and the diabetes tablets". Own GP record not available out of hours.
+Impression: acute bronchitis, possible bacterial component, reported penicillin allergy. Plan: clarithromycin 500 mg twice daily for 7 days, fluids, review with own GP if not better in 5 days.
+
+=== 2026-03-18 20:10 | GP surgery, phone message taken by receptionist ===
+Daughter rings: father "tired, legs heavy and sore, cannot manage the stairs", thinks it is the "chest flu". Advised rest, fluids, paracetamol; to be seen if not better. No clinician review.
+
+=== 2026-03-20 09:52 | ED triage (nurse) ===
+Brought in by daughter. Three days of generalised weakness and muscle pain (thighs and shoulders), cannot get up from a chair without help. Since yesterday urine "dark like tea", passing only small amounts. Nauseated, no vomiting, cough improving, drinking little. Temp 38.6 oral at triage (had just finished hot tea). Patient says he has no new medication ("only my usual tablets and the cough syrup"); daughter says "he started some antibiotic for his chest on Monday, I don't know which". Lifted and carried boxes at work on Saturday 14 March. Medication per patient: ramipril, metformin, levothyroxine, aspirin. GP summary record not available at time of triage (system outage).
+
+=== 2026-03-20 10:35 | ED physician ===
+M, 67, three days of weakness and myalgia, two days of dark urine and reduced output, recent bronchitis. PMH: type 2 diabetes, hypertension, hypothyroidism, ex-smoker; no known kidney disease. Has also been taking ibuprofen for the aches since Thursday.
+Exam: looks unwell, dry mucous membranes, HR 104, BP 128/78, T 37.4 on recheck (38.6 at triage after hot drink), SpO2 95% on air. Tender thighs and shoulders, proximal power 4/5, no focal neurology. Chest: a few wheezes. Abdomen soft, loins non-tender. Urine dark brown.
+Impression: acute febrile illness with dehydration. Influenza-like illness / viral myositis vs pyelonephritis or UTI with acute kidney injury. Plan: IV fluids, bloods, urinalysis with culture, flu/COVID/RSV PCR, chest X-ray, hold metformin until creatinine known.
+
+=== 2026-03-20 12:40 | ED physician, update ===
+Results back: creatinine 168 (Dec 2025: 92), urea 14.2, K 5.6, CK markedly raised, AST/ALT raised, dipstick blood 3+ with only 0-2 red cells on microscopy, nitrite and leukocyte esterase negative, flu/COVID/RSV negative, chest X-ray no consolidation, CRP 14. Picture does not fit pyelonephritis. Admitted to medical ward for IV fluids and renal monitoring, nephrology informed.

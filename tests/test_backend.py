@@ -131,7 +131,7 @@ def test_diagnose_uses_file_evidence_and_cites_source_and_time():
         lead["refutation_reason"] for lead in result["false_leads"]
     )
     assert any(
-        "[pharmacy_prescriptions.csv, Day 1, 14:00]" in item
+        "pharmacy_prescriptions.csv" in item and "Day 1, 14:00" in item
         for item in result["evidence_chain"]
     )
     assert any(
@@ -141,7 +141,7 @@ def test_diagnose_uses_file_evidence_and_cites_source_and_time():
 
 
 def test_diagnose_differs_between_cases():
-    atropine = request("POST", "/diagnose/case_01").json()
+    atropine = request("POST", "/diagnose/case_1").json()
     lead = request("POST", "/diagnose/case_2").json()
     statin = request("POST", "/diagnose/case_3").json()
 
@@ -151,18 +151,19 @@ def test_diagnose_differs_between_cases():
         statin["root_cause"]["diagnosis"],
     }
     assert len(diagnoses) == 3
+    assert "anticholinergic" in atropine["root_cause"]["diagnosis"].lower()
     assert "lead" in lead["root_cause"]["diagnosis"].lower()
     assert "statin" in statin["root_cause"]["diagnosis"].lower()
 
 
 def test_supplement_noise_is_filtered_from_the_evidence_chain():
-    timeline = request("GET", "/cases/case_3/timeline").json()
+    timeline = request("GET", "/cases/case_1/timeline").json()
 
     noise = timeline["filtered_noise"]
     assert any("vitamin" in item["summary"].lower() for item in noise)
     assert not any(
-        "vitamin" in item for item in
-        request("POST", "/diagnose/case_3").json()["evidence_chain"]
+        "vitamin" in item.lower() for item in
+        request("POST", "/diagnose/case_1").json()["evidence_chain"]
     )
 
 
@@ -227,7 +228,7 @@ def test_diagnose_matches_the_shared_json_contract():
     assert isinstance(produced["evidence_chain"][0], str)
 
 
-def test_llm_reasoner_seam_receives_the_correlated_payload(monkeypatch):
+def test_reasoner_seam_receives_the_correlated_payload(monkeypatch):
     received = {}
 
     def fake_run_reasoning(payload):
@@ -250,6 +251,17 @@ def test_llm_reasoner_seam_receives_the_correlated_payload(monkeypatch):
     assert received["_case_id"] == "case_01"
     assert received["anomalies"]
     assert received["events"][0]["source_file"]
+
+
+def test_the_default_reasoner_is_the_team_pipeline(monkeypatch):
+    """Unset must reach ``backend.reasoning``, not the symbolic stand-in."""
+    monkeypatch.delenv(main.REASONER_ENV_VAR, raising=False)
+    assert main.DEFAULT_REASONER != "deterministic"
+
+    from backend.reasoning_deterministic import run_reasoning as fallback
+
+    timeline = load_case(main.DATA_DIR / "case_1", "case_1")
+    assert main._diagnose(timeline) != fallback(timeline)
 
 
 def test_stale_prescription_is_filtered_for_both_timezone_styles(tmp_path):
@@ -391,7 +403,8 @@ def test_uploaded_case_is_diagnosed_from_its_own_files():
     assert response.status_code == 200
     payload = response.json()
     assert payload["patient_id"] == "CASE_JUDGE"
-    assert payload["root_cause"]["diagnosis"] == "Statin-induced rhabdomyolysis"
+    assert payload["root_cause"] is not None
+    assert "rhabdomyolysis" in payload["root_cause"]["diagnosis"].lower()
     assert all("[" in entry for entry in payload["evidence_chain"])
 
 

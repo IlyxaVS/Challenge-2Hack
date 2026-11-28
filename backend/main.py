@@ -20,12 +20,12 @@ CASE_ID_PATTERN = re.compile(r"^case_[a-zA-Z0-9_-]+$")
 # judge cannot write into the repository or overwrite a curated case.
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
-# ``backend/reasoning.py`` belongs to the AI module (Participant 3). This module
-# only knows its entry point, so the symbolic reference implementation in
-# ``backend/reasoning_deterministic.py`` can stand in until the LLM pipeline is
-# connected. Select it with ``DR_HOUSE_REASONER=deterministic``.
+# ``backend/reasoning.py`` belongs to the AI module (Participant 3) and is the
+# real pipeline: an LLM when a provider is configured, otherwise its own offline
+# engine. ``backend/reasoning_deterministic.py`` is a small symbolic stand-in
+# kept for comparison and for environments where the LLM extras are unavailable.
 REASONER_ENV_VAR = "DR_HOUSE_REASONER"
-DEFAULT_REASONER = "deterministic"
+DEFAULT_REASONER = "team"
 
 app = FastAPI(
     title="Dr. House Clinical Diagnostics",
@@ -168,14 +168,19 @@ def _load(case_id: str) -> CaseTimeline:
 
 
 def _diagnose(timeline: CaseTimeline) -> dict[str, Any]:
-    """Hand a correlated case to whichever reasoning layer is configured."""
+    """Hand a correlated case to whichever reasoning layer is configured.
+
+    ``DR_HOUSE_REASONER=deterministic`` selects the symbolic stand-in kept in
+    ``backend/reasoning_deterministic.py``; anything else (the default) uses the
+    team pipeline in ``backend/reasoning.py``.
+    """
     if os.environ.get(REASONER_ENV_VAR, DEFAULT_REASONER) == "deterministic":
         from backend.reasoning_deterministic import run_reasoning
 
         return run_reasoning(timeline)
 
-    # ``backend.reasoning`` expects the correlated payload plus the case id, as
-    # documented in its ``run_reasoning`` docstring.
+    # ``backend.reasoning`` regenerates the per-file lists from the flattened
+    # timeline and runs the three-agent pipeline over them.
     from backend.reasoning import run_reasoning
 
     return run_reasoning({**timeline.as_dict(), "_case_id": timeline.case_id})
