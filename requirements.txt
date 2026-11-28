@@ -18,7 +18,6 @@ openai>=1.10.0
 
 # --- Data correlation (backend/correlator.py) ------------------------------ #
 pandas>=2.0.0
-numpy>=1.24.0
 
 # --- Backend API (backend/main.py) ---------------------------------------- #
 fastapi>=0.110.0
