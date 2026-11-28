@@ -53,7 +53,7 @@ from backend.offline import (
     _ChainEvent,
     subset_by_sources,
 )
-from backend.reasoning import _read_json_file, diagnose_case, main
+from backend.reasoning import _read_json_file, diagnose_case, main, run_reasoning
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
@@ -278,6 +278,57 @@ def test_cardinal_opioid_signs_drive_the_opioid_differential(tmp_path: Path) -> 
     assert "opioid" in response["root_cause"]["diagnosis"].lower()
     cited = " ".join(response["evidence_chain"])
     assert "pinpoint pupils" in cited
+
+
+def test_comma_separated_day_stamp_is_stripped_from_a_citation() -> None:
+    """``Day 1, 09:00`` is a real stamp style; leaving it in duplicates the time."""
+    assert note_stamp("Day 1, 09:00: Patient found drowsy.") == "Day 1, 09:00"
+    assert clean_note_text("Day 1, 09:00: Patient found drowsy.") == "Patient found drowsy"
+
+
+def test_a_correlator_timeline_is_reasoned_not_degraded() -> None:
+    """``CaseTimeline.as_dict()`` is a flattened view and must still diagnose.
+
+    The timeline carries ``measurements``/``events`` instead of per-file lists,
+    so without regrouping it the engine can only answer "insufficient evidence".
+    """
+    timeline = {
+        "case_id": "case_01",
+        "measurements": [
+            {"metric": "heart_rate", "value": 52, "occurred_at": "Day 1, 08:00",
+             "source_file": "vitals.csv"},
+            {"metric": "systolic_bp", "value": 98, "occurred_at": "Day 1, 08:00",
+             "source_file": "vitals.csv"},
+            {"metric": "oxygen_saturation", "value": 88, "occurred_at": "Day 1, 08:00",
+             "source_file": "vitals.csv"},
+            {"metric": "wbc", "value": 7.1, "occurred_at": "Day 1, 08:30",
+             "source_file": "lab_results.json"},
+            {"metric": "crp", "value": 1.0, "occurred_at": "Day 1, 08:30",
+             "source_file": "lab_results.json"},
+        ],
+        "events": [
+            {"occurred_at": "Day 1, 07:00", "source_file": "pharmacy_prescriptions.csv",
+             "event_type": "pharmacy", "summary": "Oxycodone 10 mg",
+             "details": {"medication": "Oxycodone", "dosage": "10", "unit": "mg"}},
+            {"occurred_at": "Day 1, 09:00", "source_file": "doctor_notes.txt",
+             "event_type": "doctor_note", "summary": "drowsy with pinpoint pupils",
+             "details": {"note": "Patient found drowsy with pinpoint pupils. No fever."}},
+        ],
+        "available_sources": [],
+        "missing_sources": [],
+        "warnings": [],
+        "_case_id": "case_01",
+    }
+
+    response = run_reasoning(timeline)
+    assert check_response(response).ok
+    assert response["patient_id"] == "CASE_01"
+    assert "insufficient" not in response["root_cause"]["diagnosis"].lower()
+    assert "opioid" in response["root_cause"]["diagnosis"].lower()
+    # The regrouped note must not repeat its own timestamp inside the citation.
+    note_links = [e for e in response["evidence_chain"] if "doctor_notes" in e]
+    assert note_links, response["evidence_chain"]
+    assert note_links[0].count("Day 1, 09:00") == 1, note_links[0]
 
 
 def test_a_case_missing_its_trigger_prescription_still_reasons(tmp_path: Path) -> None:

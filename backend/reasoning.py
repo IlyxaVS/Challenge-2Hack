@@ -672,17 +672,131 @@ def diagnose_payload(
     return engine.diagnose(case_id, payload=enriched).response
 
 
+#: ``CaseTimeline.as_dict()`` reports vitals under metric names that differ from
+#: the CSV headers the feature extractor knows. Only these need renaming; every
+#: other metric (``wbc``, ``crp``, ``ck``, ``lead`` …) is already canonical.
+_TIMELINE_VITAL_RENAMES: Dict[str, str] = {
+    "heart_rate": "pulse",
+    "systolic_bp": "systolic",
+    "diastolic_bp": "diastolic",
+    "oxygen_saturation": "spo2",
+}
+
+#: Every metric the timeline can emit that is a *vital sign* rather than a lab
+#: result. Anything else in ``measurements`` is handed to the lab parser.
+_TIMELINE_VITAL_METRICS = frozenset(
+    {
+        "heart_rate",
+        "systolic_bp",
+        "diastolic_bp",
+        "temperature",
+        "oxygen_saturation",
+        "respiratory_rate",
+    }
+)
+
+
+def timeline_to_payload(timeline: Mapping[str, Any]) -> Dict[str, Any]:
+    """Convert ``CaseTimeline.as_dict()`` into the engine's payload schema.
+
+    The timeline is a *flattened observations* view, not a per-file view: it
+    holds ``measurements`` (one row per metric) and ``events`` (one row per
+    source line) instead of the ``vitals``/``labs``/``prescriptions`` lists the
+    files contain. Rebuilding those lists is what lets the engine reason over it
+    at all, rather than degrading to "insufficient evidence".
+
+    Measurements are regrouped by their source reading: every metric sharing a
+    ``source_file`` and ``occurred_at`` came from the same CSV row, so they are
+    folded back into one vital sample or one lab panel.
+    """
+    measurements = [m for m in timeline.get("measurements") or [] if isinstance(m, Mapping)]
+    events = [e for e in timeline.get("events") or [] if isinstance(e, Mapping)]
+
+    # (source_file, occurred_at) -> regrouped reading, preserving file order.
+    grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for item in measurements:
+        metric = _text(item.get("metric"))
+        if not metric:
+            continue
+        bucket = grouped.setdefault(
+            (_text(item.get("source_file")), _text(item.get("occurred_at"))), {}
+        )
+        value = item.get("value")
+        if metric in _TIMELINE_VITAL_METRICS:
+            bucket[_TIMELINE_VITAL_RENAMES.get(metric, metric)] = value
+        else:
+            bucket[metric] = value
+            if _text(item.get("unit")):
+                bucket.setdefault(f"{metric}__unit", _text(item.get("unit")))
+
+    vitals: List[Dict[str, Any]] = []
+    labs: List[Dict[str, Any]] = []
+    for (source_file, occurred_at), bucket in grouped.items():
+        record: Dict[str, Any] = {}
+        if occurred_at:
+            record["timestamp"] = occurred_at
+        vital_keys = [k for k in bucket if k in _TIMELINE_VITAL_RENAMES.values() or
+                      k in {"temperature", "respiratory_rate"}]
+        lab_keys = [k for k in bucket if k not in vital_keys]
+        if vital_keys:
+            vitals.append({**record, **{k: bucket[k] for k in vital_keys}})
+        if lab_keys:
+            labs.append({**record, **{k: bucket[k] for k in lab_keys}})
+
+    # Prescriptions and notes are not measurements, so they only survive in the
+    # event log. Their `details` mapping preserves the original CSV/JSON columns.
+    prescriptions: List[Dict[str, Any]] = []
+    note_lines: List[str] = []
+    for event in events:
+        details = event.get("details") if isinstance(event.get("details"), Mapping) else {}
+        kind = _text(event.get("event_type"))
+        stamp = _text(event.get("occurred_at"))
+        if kind == "pharmacy" or _text(event.get("source_file")).startswith("pharmacy"):
+            prescription = {str(k): v for k, v in details.items()}
+            if stamp and "timestamp" not in prescription:
+                prescription["timestamp"] = stamp
+            if prescription:
+                prescriptions.append(prescription)
+        elif kind == "doctor_note":
+            line = _text(details.get("note")) or _text(event.get("summary"))
+            if line:
+                note_lines.append(f"{stamp}: {line}" if stamp else line)
+
+    payload: Dict[str, Any] = {
+        "vitals": vitals,
+        "labs": labs,
+        "prescriptions": prescriptions,
+    }
+    if note_lines:
+        payload["doctor_notes"] = "\n".join(note_lines)
+    for key in ("demographics", "complaints"):
+        if timeline.get(key):
+            payload[key] = timeline[key]
+    return payload
+
+
+def _text(value: Any) -> str:
+    """Trim any scalar into a string; ``None`` and blanks become ``""``."""
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
 def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
     """Compatibility entry point for ``backend/main.py``.
 
-    ``correlator.parse_case()`` returns a raw dict (``vitals``, ``lab_results``,
-    ``pharmacy``, ``doctor_notes``) rather than a contract-shaped payload, so the
-    keys are mapped onto the payload schema the engine understands. The optional
-    ``_case_id`` that ``main.py`` injects becomes the ``patient_id`` fallback.
+    Three shapes reach this function, and all three must yield a real diagnosis:
+
+    * ``correlator.parse_case()`` — flat ``vitals``/``lab_results``/``pharmacy``;
+    * ``CaseTimeline.as_dict()`` — flattened ``measurements``/``events``;
+    * an already-payload-shaped mapping.
+
+    The optional ``_case_id`` that ``main.py`` injects becomes the ``patient_id``
+    fallback.
     """
     raw = case_data if isinstance(case_data, Mapping) else {}
     payload: Dict[str, Any] = {
-        "patient_id": raw.get("_case_id") or raw.get("patient_id"),
+        "patient_id": raw.get("_case_id") or raw.get("patient_id") or raw.get("case_id"),
         "vitals": raw.get("vitals"),
         "labs": raw.get("labs") or raw.get("lab_results"),
         "prescriptions": raw.get("prescriptions") or raw.get("pharmacy"),
@@ -690,6 +804,13 @@ def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
     }
     if isinstance(raw.get("demographics"), str):
         payload["demographics"] = raw["demographics"]
+
+    # The timeline view carries no per-file lists, so fall back to regrouping it
+    # whenever the direct keys came back empty.
+    if not any(payload[key] for key in ("vitals", "labs", "prescriptions", "doctor_notes")):
+        if raw.get("measurements") or raw.get("events"):
+            payload.update(timeline_to_payload(raw))
+
     return diagnose_payload(payload)
 
 
