@@ -1,0 +1,452 @@
+"""Tests for the Dr. House reasoning engine (Participant 3 deliverable).
+
+Run with:
+
+    python -m pytest tests/test_reasoning.py -q
+
+The tests are grouped by the property they protect:
+
+* the JSON contract in ``mock_response.json`` (shape, percent formatting, repair);
+* honest stage isolation (stage 1 must not be able to see the laboratories);
+* data-driven behaviour — no answer may be keyed to a ``case_id``;
+* the clinical feature extractor's known traps (panel-dependent lab names,
+  qualitative dipstick results, clause-scoped negation);
+* the offline renderer's prose rules (one citation per fact, no leaked source
+  tags, no duplicated timestamps).
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from backend.case_data import LabFinding, clean_note_text, load_case, note_stamp
+from backend.contract import (
+    ContractError,
+    check_response,
+    coerce_confidence,
+    normalize_response,
+    parse_json_payload,
+    validate_response,
+)
+from backend.features import canonical_lab_name, extract_features
+from backend.medical_kb import (
+    FALSE_LEAD_TEMPLATES,
+    ROOT_CAUSE_TEMPLATES,
+    score_template,
+)
+from backend.offline import (
+    OfflineReasoner,
+    _build_refutation,
+    _counter_key,
+    _plain,
+    _select_links,
+    _ChainEvent,
+    subset_by_sources,
+)
+from backend.reasoning import _read_json_file, diagnose_case, main
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = REPO_ROOT / "data"
+MOCK = REPO_ROOT / "mock_response.json"
+
+CASE_IDS = ("case_1", "case_2", "case_3")
+
+#: The one word each demo case must end up at. Deliberately *not* a lookup the
+#: engine can reach: these strings only exist in this test file.
+EXPECTED_ROOT_CAUSE = {
+    "case_1": "anticholinergic",
+    "case_2": "lead",
+    "case_3": "rhabdomyolysis",
+}
+
+
+def _case_dir(name: str) -> Path:
+    path = DATA_DIR / name
+    if not path.is_dir():
+        pytest.skip(f"{path} is missing — run `python -m tools.generate_demo_cases`")
+    return path
+
+
+# --------------------------------------------------------------------------- #
+# contract
+# --------------------------------------------------------------------------- #
+def test_mock_response_is_valid_against_its_own_contract() -> None:
+    payload = json.loads(MOCK.read_text(encoding="utf-8"))
+    # validate_response returns the response when it conforms, and raises otherwise.
+    assert validate_response(payload)
+    assert check_response(payload).ok
+
+
+def test_empty_response_is_rejected() -> None:
+    with pytest.raises(ContractError):
+        validate_response({})
+
+
+def test_confidence_is_normalized_to_a_percent_string() -> None:
+    assert coerce_confidence(78) == "78%"
+    assert coerce_confidence(0.78) == "78%"
+    assert coerce_confidence("78") == "78%"
+    assert coerce_confidence("78 %") == "78%"
+    assert coerce_confidence("high") == "85%"
+    # An unparseable word cannot invent a number; the caller's default applies.
+    assert coerce_confidence("ninety", default="60%") == "60%"
+
+
+def test_parse_json_payload_survives_a_fenced_code_block() -> None:
+    raw = '```json\n{"patient_id": "X"}\n```'
+    assert parse_json_payload(raw) == {"patient_id": "X"}
+
+
+def test_normalize_repairs_llm_field_drift() -> None:
+    drifted = {
+        "patientId": "CASE_99",
+        "summary": "Someone is unwell.",
+        "false_leads": [
+            {"diagnosis": "Flu", "confidence": 70, "why_wrong": "No fever."},
+            {"name": "Dehydration", "confidence": "0.4", "refutation": "No fluid loss."},
+        ],
+        "root_cause": {"name": "Sepsis", "confidence": 0.91, "trigger": "A wound."},
+        "chain": [
+            {"finding": "A wound was noted.", "file": "doctor_notes.txt"},
+            {"finding": "Fever spiked.", "file": "vitals.csv"},
+            {"finding": "White cells rose.", "file": "lab_results.json"},
+        ],
+    }
+    fixed = normalize_response(drifted, fallback_files=())
+    report = check_response(fixed)
+    assert report.ok, report.issues
+    assert fixed["patient_id"] == "CASE_99"
+    assert fixed["root_cause"]["confidence"] == "91%"
+    # "Flu"/70 outranks "Dehydration"/0.4, and the key names are canonical now.
+    assert [lead["hypothesis"] for lead in fixed["false_leads"]] == [
+        "Flu",
+        "Dehydration",
+    ]
+    assert fixed["false_leads"][1]["initial_confidence"] == "40%"
+    assert len(fixed["evidence_chain"]) == 3
+
+
+# --------------------------------------------------------------------------- #
+# stage isolation
+# --------------------------------------------------------------------------- #
+def test_stage_one_cannot_see_the_laboratories() -> None:
+    for name in CASE_IDS:
+        payload = load_case(_case_dir(name))
+        features = extract_features(payload)
+        visible = subset_by_sources(features, ("vitals.csv", "doctor_notes.txt"))
+        leaked = [
+            key for key, citations in visible.evidence.items()
+            if any("lab_results.json" in citation for citation in citations)
+        ]
+        assert not leaked, f"{name} leaked laboratory evidence into stage 1: {leaked}"
+
+
+def test_stage_one_still_finds_two_obvious_hypotheses() -> None:
+    for name in CASE_IDS:
+        payload = load_case(_case_dir(name))
+        result = OfflineReasoner(payload).intuitive_doctor()
+        hypotheses = result.payload["obvious_hypotheses"]
+        assert len(hypotheses) >= 2, f"{name} produced {len(hypotheses)} hypotheses"
+        for item in hypotheses:
+            assert item["hypothesis"]
+            assert item["initial_confidence"].endswith("%")
+
+
+# --------------------------------------------------------------------------- #
+# end-to-end, data driven
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_offline_engine_finds_the_clinical_root_cause(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+    report = check_response(response)
+    assert report.ok, report.issues
+    diagnosis = response["root_cause"]["diagnosis"].lower()
+    assert EXPECTED_ROOT_CAUSE[name] in diagnosis, diagnosis
+
+
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_response_is_fully_cited(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+
+    assert "[" in response["root_cause"]["hidden_trigger"]
+    assert len(response["evidence_chain"]) >= 3
+    for link in response["evidence_chain"]:
+        assert "[" in link and "]" in link, link
+
+
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_false_leads_are_argued_not_asserted(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+    leads = response["false_leads"]
+    assert 2 <= len(leads) <= 3
+
+    reasons = [lead["refutation_reason"] for lead in leads]
+    for reason in reasons:
+        # A refutation has to quote evidence, not just name a diagnosis.
+        assert len(reason) > 40, reason
+        assert "[" in reason, reason
+    # Two decoys killed by the same sentence look copy-pasted to a judge.
+    assert len(set(reasons)) == len(reasons), reasons
+
+
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_no_duplicated_evidence_links(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+    bodies = [link.split(". ", 1)[-1] for link in response["evidence_chain"]]
+    assert len(set(bodies)) == len(bodies), response["evidence_chain"]
+
+
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_prose_never_leaks_a_source_tag(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+    # The summary is a frontend card: provenance lives in the evidence chain.
+    assert "[" not in response["patient_summary"], response["patient_summary"]
+    for lead in response["false_leads"]:
+        body = lead["refutation_reason"]
+        # One closing citation is expected (plus the "decisive negative finding"
+        # sentence); an *embedded* tag in mid-sentence is the bug.
+        assert body.count("[") <= 2, body
+        assert body.rstrip().endswith("]."), body
+
+
+@pytest.mark.parametrize("name", CASE_IDS)
+def test_patient_summary_has_no_duplicated_timestamp(name: str) -> None:
+    response = diagnose_case(_case_dir(name), mode="offline")
+    summary = response["patient_summary"]
+    stamp = note_stamp(summary)
+    if stamp:
+        assert summary.count(stamp) == 1, summary
+
+
+def test_an_unseen_case_is_reasoned_not_recognised(tmp_path: Path) -> None:
+    """A renamed copy must survive on its data alone — nothing is keyed by id."""
+    source = _case_dir("case_1")
+    clone = tmp_path / "case_x"
+    shutil.copytree(source, clone)
+
+    meta_path = clone / "case.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    meta["patient_id"] = "CASE_X"
+    meta["title"] = "Unrelated presentation"
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+    response = diagnose_case(clone, mode="offline")
+    assert response["patient_id"] == "CASE_X"
+    assert "anticholinergic" in response["root_cause"]["diagnosis"].lower()
+
+
+def test_a_case_missing_its_trigger_prescription_still_reasons(tmp_path: Path) -> None:
+    """With the pharmacy timeline removed the answer must fall back to the data."""
+    clone = tmp_path / "case_no_rx"
+    shutil.copytree(_case_dir("case_1"), clone)
+    (clone / "pharmacy_prescriptions.csv").write_text(
+        "timestamp,drug,dose,route,prescriber,source,action,note\n", encoding="utf-8"
+    )
+
+    response = diagnose_case(clone, mode="offline")
+    report = check_response(response)
+    assert report.ok, report.issues
+    assert response["root_cause"]["diagnosis"]
+    assert "[" in response["root_cause"]["hidden_trigger"]
+
+
+# --------------------------------------------------------------------------- #
+# feature extraction traps
+# --------------------------------------------------------------------------- #
+def test_panel_decides_what_a_lab_name_means() -> None:
+    """``Leukocytes`` on a urinalysis is esterase, not a white-cell count."""
+    urine = canonical_lab_name(
+        LabFinding(name="Leukocytes", value="negative", category="urine")
+    )
+    blood = canonical_lab_name(
+        LabFinding(name="Leukocytes", value="7.9", category="blood")
+    )
+    assert urine != blood
+    assert urine != "wbc"
+
+
+def test_nitrites_are_not_leukocytes() -> None:
+    nitrite = canonical_lab_name(
+        LabFinding(name="Nitrites", value="negative", category="urine")
+    )
+    assert nitrite != "wbc"
+    assert nitrite != canonical_lab_name(
+        LabFinding(name="Leukocytes", value="negative", category="urine")
+    )
+
+
+def test_positive_and_normal_are_mutually_exclusive() -> None:
+    payload = load_case(_case_dir("case_3"))
+    features = extract_features(payload)
+    for name in list(features.flags):
+        if not features.flags.get(name):
+            continue
+        if name.startswith("positive_"):
+            assert not features.flags.get("normal_" + name[len("positive_"):]), name
+        if name.startswith("normal_"):
+            assert not features.flags.get("positive_" + name[len("normal_"):]), name
+
+
+def test_clause_scoped_negation_does_not_deny_a_symptom_in_another_clause() -> None:
+    payload = load_case(_case_dir("case_1"))
+    features = extract_features(payload)
+    # The note says "no sweating": that is anhidrosis, a positive finding, and it
+    # must never be filed as the patient denying sweating-related complaints.
+    assert features.has("symptom_anhidrosis")
+
+
+def test_reference_range_with_unsigned_bounds_does_not_flag_normal_labs() -> None:
+    payload = load_case(_case_dir("case_1"))
+    features = extract_features(payload)
+    # ALT 22 U/L against "7-45" is normal; a signed parse would call it abnormal.
+    assert not features.has("high_alt")
+
+
+def test_note_cleaning_removes_the_stamp_it_extracts() -> None:
+    raw = "Day 2 10:00 — Physical exam: dilated pupils. (Day 2 10:00) [doctor_notes.txt]"
+    assert note_stamp(raw) == "Day 2 10:00"
+    # Both the leading stamp and the "Physical exam:" label go: the caller
+    # re-supplies them as citation furniture of its own.
+    cleaned = clean_note_text(raw)
+    assert cleaned == "dilated pupils"
+    assert "Day 2 10:00" not in cleaned
+
+
+# --------------------------------------------------------------------------- #
+# rendering rules
+# --------------------------------------------------------------------------- #
+def test_plain_strips_a_source_tag_wherever_it_appears() -> None:
+    assert _plain("Heart rate 132 bpm [vitals.csv]") == "Heart rate 132 bpm"
+    assert _plain("Heart rate 132 bpm at Day 2 [vitals.csv]") == (
+        "Heart rate 132 bpm at Day 2"
+    )
+    assert _plain("A [vitals.csv] b") == "A b"
+
+
+def test_counter_key_ignores_citation_furniture() -> None:
+    a = "Clinical note (Day 2 10:00): dilated pupils [doctor_notes.txt]"
+    b = "Dilated pupils [doctor_notes.txt]"
+    assert _counter_key(a) == _counter_key(b)
+
+
+def test_skeptic_opens_distinct_refutations_with_distinct_arguments() -> None:
+    payload = load_case(_case_dir("case_2"))
+    features = extract_features(payload)
+    template = next(t for t in FALSE_LEAD_TEMPLATES if t.key == "overwork_burnout")
+    first, opening = _build_refutation(score_template(template, features), features)
+    second, _ = _build_refutation(
+        score_template(template, features), features, avoid={opening}
+    )
+    assert first != second
+
+
+def test_evidence_chain_reserves_a_slot_for_every_stage() -> None:
+    events = [
+        _ChainEvent("trigger", "trigger", "", False, 10),
+        _ChainEvent("onset", "onset", "Day 1", True, 20),
+        _ChainEvent("exam", "exam", "Day 2", True, 30),
+        _ChainEvent("lab", "lab", "", False, 40),
+        _ChainEvent("vitals", "vitals", "", False, 50),
+        _ChainEvent("onset-2", "onset2", "Day 3", True, 20),
+        _ChainEvent("onset-3", "onset3", "Day 4", True, 20),
+    ]
+    links = _select_links(events, limit=5)
+    assert len(links) == 5
+    joined = " ".join(links)
+    for marker in ("trigger", "onset", "exam", "lab", "vitals"):
+        assert marker in joined, marker
+
+
+def test_evidence_chain_reads_chronologically_after_the_trigger() -> None:
+    """A later stage must not jump the queue ahead of an earlier timestamp."""
+    events = [
+        _ChainEvent("trigger", "trigger", "", False, 10),
+        # "exam" is a later narrative stage, but 10:00 precedes 10:20.
+        _ChainEvent("exam@10:00", "exam", "Day 2 10:00", True, 30),
+        _ChainEvent("note@10:20", "onset", "Day 2 10:20", True, 20),
+        _ChainEvent("lab", "lab", "", False, 40),
+    ]
+    links = _select_links(events, limit=4)
+    assert links[0].endswith("trigger")
+    placements = [next(i for i, link in enumerate(links) if marker in link)
+                  for marker in ("exam@10:00", "note@10:20")]
+    assert placements == sorted(placements), links
+
+
+def test_a_case_with_no_clinical_data_degrades_instead_of_raising(
+    tmp_path: Path,
+) -> None:
+    """A near-empty folder must still answer, honestly and within the contract."""
+    sparse = tmp_path / "sparse"
+    sparse.mkdir()
+    (sparse / "case.json").write_text(
+        json.dumps({"patient_id": "CASE_SPARSE", "demographics": "Adult"}),
+        encoding="utf-8",
+    )
+
+    response = diagnose_case(sparse, mode="offline")
+    report = check_response(response)
+    assert report.ok, report.issues
+    assert response["patient_id"] == "CASE_SPARSE"
+    assert "undetermined" in response["root_cause"]["diagnosis"].lower()
+    # Degrading gracefully must not mean inventing a diagnosis.
+    assert len(response["false_leads"]) >= 2
+    for lead in response["false_leads"]:
+        assert "[" in lead["refutation_reason"]
+    for link in response["evidence_chain"]:
+        assert "[" in link, link
+
+
+def test_corrupt_laboratory_json_does_not_crash_the_pipeline(
+    tmp_path: Path,
+) -> None:
+    broken = tmp_path / "broken_labs"
+    broken.mkdir()
+    (broken / "case.json").write_text('{"patient_id":"CASE_BROKEN"}', encoding="utf-8")
+    (broken / "lab_results.json").write_text("{not json at all", encoding="utf-8")
+    (broken / "vitals.csv").write_text(
+        "timestamp,pulse\nDay 1 08:00,70\n", encoding="utf-8"
+    )
+
+    response = diagnose_case(broken, mode="offline")
+    report = check_response(response)
+    assert report.ok, report.issues
+
+
+def test_validate_accepts_a_bom_prefixed_file(tmp_path: Path) -> None:
+    """PowerShell `>` writes a BOM; the pre-flight check must still pass."""
+    target = tmp_path / "result.json"
+    payload = json.loads(MOCK.read_text(encoding="utf-8"))
+    target.write_text(json.dumps(payload), encoding="utf-8-sig")
+
+    assert _read_json_file(target)["patient_id"] == payload["patient_id"]
+    assert main(["--validate", str(target)]) == 0
+
+
+def test_validate_rejects_a_corrupt_file_with_exit_code_2(tmp_path: Path) -> None:
+    target = tmp_path / "corrupt.json"
+    target.write_text("{not json at all", encoding="utf-8")
+    assert main(["--validate", str(target)]) == 2
+
+
+def test_cli_writes_into_a_directory_that_does_not_exist_yet(
+    tmp_path: Path,
+) -> None:
+    """`--out reports/case_1.json` must create `reports/` for the team workflow."""
+    target = tmp_path / "reports" / "nested" / "case_1.json"
+    assert main(["--case", str(_case_dir("case_1")), "--mode", "offline",
+                 "--out", str(target)]) == 0
+    assert target.exists()
+    report = check_response(json.loads(target.read_text(encoding="utf-8")))
+    assert report.ok, report.issues
+
+
+def test_root_cause_and_false_lead_templates_never_collide() -> None:
+    """A decoy that is also the answer would make the demo contradict itself."""
+    roots = {template.key for template in ROOT_CAUSE_TEMPLATES}
+    decoys = {template.key for template in FALSE_LEAD_TEMPLATES}
+    assert not (roots & decoys)

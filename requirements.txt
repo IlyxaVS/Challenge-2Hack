@@ -1,0 +1,30 @@
+# Dr. House — Challenge #2
+# Install:  pip install -r requirements.txt
+#
+# The reasoning engine (backend/) is deliberately stdlib-only so it runs on a
+# bare Python 3.9+ interpreter. The packages below are the ones the team's other
+# modules (correlator, API, dashboard) and the LLM transport need.
+
+# --- AI & Reasoning core (backend/reasoning.py) ---------------------------- #
+# Only needed for --mode llm. LLM mode speaks the OpenAI-compatible chat
+# completions protocol, so any of these work with no code change:
+#   OPENAI_API_KEY      https://api.openai.com/v1
+#   GROQ_API_KEY        https://api.groq.com/openai/v1
+#   MISTRAL_API_KEY     https://api.mistral.ai/v1
+#   GEMINI_API_KEY      https://generativelanguage.googleapis.com/v1beta/openai
+#   (or a local Ollama at http://localhost:11434/v1 — no key required)
+requests>=2.31.0
+
+# --- Data correlation (backend/correlator.py) ------------------------------ #
+pandas>=2.0.0
+numpy>=1.24.0
+
+# --- Backend API (backend/main.py) ---------------------------------------- #
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+
+# --- Frontend dashboard (frontend/app.py) --------------------------------- #
+streamlit>=1.31.0
+
+# --- Tests ---------------------------------------------------------------- #
+pytest>=7.4.0

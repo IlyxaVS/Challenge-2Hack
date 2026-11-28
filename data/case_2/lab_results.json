@@ -1,0 +1,109 @@
+{
+  "collected_at": "Week 4 Tue",
+  "blood": {
+    "WBC": {
+      "value": 5.8,
+      "unit": "x10^9/L",
+      "reference": "4.0-9.0",
+      "flag": "normal"
+    },
+    "CRP": {
+      "value": 2.4,
+      "unit": "mg/L",
+      "reference": "0-5",
+      "flag": "normal"
+    },
+    "Hemoglobin": {
+      "value": 104,
+      "unit": "g/L",
+      "reference": "130-170",
+      "flag": "low"
+    },
+    "MCV": {
+      "value": 74,
+      "unit": "fL",
+      "reference": "80-100",
+      "flag": "low"
+    },
+    "Ferritin": {
+      "value": 165,
+      "unit": "ng/mL",
+      "reference": "30-300",
+      "flag": "normal"
+    },
+    "Platelets": {
+      "value": 232,
+      "unit": "x10^9/L",
+      "reference": "150-400",
+      "flag": "normal"
+    },
+    "ESR": {
+      "value": 18,
+      "unit": "mm/h",
+      "reference": "0-20",
+      "flag": "normal"
+    },
+    "Creatinine": {
+      "value": 1.05,
+      "unit": "mg/dL",
+      "reference": "0.7-1.2",
+      "flag": "normal"
+    },
+    "Potassium": {
+      "value": 4.0,
+      "unit": "mmol/L",
+      "reference": "3.5-5.1",
+      "flag": "normal"
+    },
+    "Uric acid": {
+      "value": 468,
+      "unit": "umol/L",
+      "reference": "210-420",
+      "flag": "high"
+    },
+    "ALT": {
+      "value": 31,
+      "unit": "U/L",
+      "reference": "7-45",
+      "flag": "normal"
+    },
+    "AST": {
+      "value": 29,
+      "unit": "U/L",
+      "reference": "10-40",
+      "flag": "normal"
+    },
+    "Blood lead": {
+      "value": 34,
+      "unit": "ug/dL",
+      "reference": "0-10",
+      "flag": "high"
+    },
+    "ZPP": {
+      "value": 92,
+      "unit": "umol/mol Hb",
+      "reference": "0-40",
+      "flag": "high"
+    },
+    "TSH": {
+      "value": 2.2,
+      "unit": "mIU/L",
+      "reference": "0.4-4.0",
+      "flag": "normal"
+    }
+  },
+  "urine": {
+    "Protein": {
+      "value": "trace",
+      "reference": "negative"
+    },
+    "Leukocytes": {
+      "value": "negative",
+      "reference": "negative"
+    },
+    "Specific gravity": {
+      "value": 1.021,
+      "reference": "1.005-1.030"
+    }
+  }
+}

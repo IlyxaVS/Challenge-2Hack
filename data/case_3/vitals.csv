@@ -1,0 +1,7 @@
+timestamp,pulse,systolic,diastolic,temperature,spo2,respiratory_rate
+Day 1 10:00,88,132,84,,97,16
+Day 1 18:00,,132,,36.8,,
+Day 3 09:00,102,118,76,37.4,97,16
+Day 3 20:00,98,118,76,,97,16
+Day 5 08:00,108,,68,37.2,97,16
+Day 5 16:00,108,106,68,,,16

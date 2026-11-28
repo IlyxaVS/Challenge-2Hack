@@ -1,0 +1,6 @@
+timestamp,drug,dose,route,prescriber,source,action,note
+Day 1 14:00,Atropine 1% eye drops,1 drop twice daily,ophthalmic,Ophthalmologist (Dr. Kovalenko),Pharmacy #12,purchased,Prescribed for acute uveitis follow-up
+Day 1 14:05,Vitamin D3 2000 IU,1 capsule daily,oral,self,Pharmacy #12,purchased,
+Day 2 18:00,Paracetamol 500 mg,1 tablet,oral,self,Pharmacy #4,purchased,For fever and malaise
+Day 3 08:30,Ibuprofen 400 mg,1 tablet,oral,self,Pharmacy #4,purchased,
+Day 3 12:00,Oral rehydration salts,1 sachet,oral,self,Pharmacy #4,purchased,Suspected dehydration

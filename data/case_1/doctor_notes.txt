@@ -1,0 +1,19 @@
+Day 1 13:00 — Vital signs recorded, no fever.
+Day 1 18:40 — Subjective: patient reports blurred vision and a dry mouth since this afternoon.
+Day 2 09:30 — Complaint: heart racing, feels agitated, complains of photophobia and blurred vision.
+Day 2 09:45 — Objective: heart rate 132 bpm, temperature 37.9 C, blood pressure 124/80.
+Day 2 10:00 — Physical exam: dilated pupils, non-reactive to light; skin flushed, dry and hot; no sweating.
+Day 2 10:20 — Patient cannot urinate, bladder scan shows 480 ml residual volume.
+Day 2 11:00 — Mild confusion, disoriented to place.
+Day 2 12:00 — No cough, no sore throat, no rhinorrhoea. Throat clear on inspection.
+Day 2 15:00 — Differential: viral myocarditis vs primary arrhythmia.
+Day 3 09:00 — Cardiology consult: no ischaemic changes on ECG, normal troponin.
+Day 3 11:15 — Physician documented dilated non-reactive pupils and dry, flushed skin, urinary retention, absent bowel sounds.
+Day 3 12:00 — Patient mentions she started new eye drops two days ago.
+
+## Administrative
+Room reassigned to the east wing.
+Nursing shift handover completed.
+Waiting for the scheduled follow-up appointment.
+Bed rail check performed.
+Room reassigned to the east wing.

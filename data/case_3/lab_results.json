@@ -1,0 +1,143 @@
+{
+  "collected_at": "Day 4 11:20",
+  "blood": {
+    "WBC": {
+      "value": 7.9,
+      "unit": "x10^9/L",
+      "reference": "4.0-9.0",
+      "flag": "normal"
+    },
+    "CRP": {
+      "value": 8.2,
+      "unit": "mg/L",
+      "reference": "0-5",
+      "flag": "borderline"
+    },
+    "Hemoglobin": {
+      "value": 141,
+      "unit": "g/L",
+      "reference": "130-170",
+      "flag": "normal"
+    },
+    "Platelets": {
+      "value": 268,
+      "unit": "x10^9/L",
+      "reference": "150-400",
+      "flag": "normal"
+    },
+    "Creatinine": {
+      "value": 2.4,
+      "unit": "mg/dL",
+      "reference": "0.7-1.2",
+      "flag": "high"
+    },
+    "Urea": {
+      "value": 14.2,
+      "unit": "mmol/L",
+      "reference": "2.5-7.5",
+      "flag": "high"
+    },
+    "eGFR": {
+      "value": 32,
+      "unit": "mL/min/1.73m2",
+      "reference": "90-120",
+      "flag": "low"
+    },
+    "Potassium": {
+      "value": 5.6,
+      "unit": "mmol/L",
+      "reference": "3.5-5.1",
+      "flag": "high"
+    },
+    "Sodium": {
+      "value": 136,
+      "unit": "mmol/L",
+      "reference": "135-145",
+      "flag": "normal"
+    },
+    "Calcium": {
+      "value": 1.94,
+      "unit": "mmol/L",
+      "reference": "2.15-2.55",
+      "flag": "low"
+    },
+    "CK total": {
+      "value": 21400,
+      "unit": "U/L",
+      "reference": "30-200",
+      "flag": "critical"
+    },
+    "CK-MB": {
+      "value": 18,
+      "unit": "U/L",
+      "reference": "0-24",
+      "flag": "normal"
+    },
+    "Myoglobin": {
+      "value": 1850,
+      "unit": "ng/mL",
+      "reference": "0-70",
+      "flag": "high"
+    },
+    "Troponin I": {
+      "value": 0.02,
+      "unit": "ng/mL",
+      "reference": "0-0.04",
+      "flag": "normal"
+    },
+    "ALT": {
+      "value": 88,
+      "unit": "U/L",
+      "reference": "7-45",
+      "flag": "high"
+    },
+    "AST": {
+      "value": 210,
+      "unit": "U/L",
+      "reference": "10-40",
+      "flag": "high"
+    },
+    "LDH": {
+      "value": 460,
+      "unit": "U/L",
+      "reference": "120-250",
+      "flag": "high"
+    },
+    "TSH": {
+      "value": 1.9,
+      "unit": "mIU/L",
+      "reference": "0.4-4.0",
+      "flag": "normal"
+    }
+  },
+  "urine": {
+    "Colour": {
+      "value": "dark brown",
+      "reference": "yellow"
+    },
+    "Myoglobin": {
+      "value": "positive",
+      "reference": "negative"
+    },
+    "Blood": {
+      "value": "positive",
+      "reference": "negative"
+    },
+    "Protein": {
+      "value": "++",
+      "reference": "negative"
+    },
+    "Leukocytes": {
+      "value": "negative",
+      "reference": "negative"
+    },
+    "Nitrites": {
+      "value": "negative",
+      "reference": "negative"
+    },
+    "Specific gravity": {
+      "value": 1.026,
+      "reference": "1.005-1.030"
+    }
+  }
+}
