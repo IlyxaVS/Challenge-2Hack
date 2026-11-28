@@ -200,9 +200,10 @@ SYMPTOM_KEYWORDS: Dict[str, Tuple[str, ...]] = {
                            "коливання тиску"),
     "sports_supplement": ("supplement", "protein shake", "creatine", "bcaa",
                           "спортивне харчування", "спортивное питание"),
-    "renovation": ("renovation", "repair work", "old paint", "peeling paint",
+    "renovation": ("renovat", "repair work", "old paint", "peeling paint",
                    "ремонт", "стара фарба", "старая краска", "construction",
-                   "будівництво", "строительство", "lead pipe", "свинець", "свинец"),
+                   "будівництво", "строительство", "lead pipe", "свинець", "свинец",
+                   "sanding", "scraping paint", "layers of paint", "lead-based paint"),
     "workplace_exposure": ("factory", "battery plant", "smelter", "soldering",
                            "завод", "акумулятор", "пайка"),
     "alcohol": ("alcohol", "алкогол", "beer", "wine", "спиртн"),
@@ -284,6 +285,10 @@ class ClinicalFeatures:
                     self.evidence[name].append(evidence)
         else:
             self.flags.setdefault(name, False)
+
+    def remove_flag(self, name: str) -> None:
+        self.flags.pop(name, None)
+        self.evidence.pop(name, None)
 
     def add_value(self, name: str, value: Optional[float], evidence: str = "") -> None:
         if value is None:
@@ -534,6 +539,11 @@ def canonical_lab_name(lab: LabFinding) -> Optional[str]:
             # "CK-MB" is a different analyte; only accept the total CK assay.
             if "mb" in name and "ck" in name:
                 continue
+        if canonical == "hemoglobin":
+            # "HbA1c" and "glycated haemoglobin" are a different analyte; the
+            # bare "hb" alias would otherwise swallow them as a haemoglobin count.
+            if "a1c" in name or "glycat" in name or "glicat" in name:
+                continue
         if canonical == "lead":
             # A bare "lead" key is the blood level; "urine lead" is a different
             # specimen and must fall through to its own entry below.
@@ -592,10 +602,10 @@ def _extract_labs(payload: CasePayload, features: ClinicalFeatures) -> None:
     if not payload.labs:
         return
 
-    seen: set = set()
+    seen: Dict[str, Tuple[str, int]] = {}
     for lab in payload.labs:
         canonical, value = _canonical_lab(lab)
-        if canonical is None or canonical in seen:
+        if canonical is None:
             continue
 
         text = f"{lab.value}{(' ' + lab.unit) if lab.unit else ''}".strip()
@@ -619,19 +629,32 @@ def _extract_labs(payload: CasePayload, features: ClinicalFeatures) -> None:
         is_low = (value is not None and low_threshold is not None
                   and value < low_threshold)
 
+        # Threshold-derived and qualitative results are more specific than a bare
+        # "abnormal" marker, so they outrank it when a lab is measured twice.
         if positive_text:
-            features.add_flag(f"positive_{canonical}", True, citation)
+            kind, rank = f"positive_{canonical}", 3
         elif is_high:
-            features.add_flag(f"high_{canonical}", True, citation)
+            kind, rank = f"high_{canonical}", 2
         elif is_low:
-            features.add_flag(f"low_{canonical}", True, citation)
+            kind, rank = f"low_{canonical}", 2
         elif lab.is_abnormal:
-            features.add_flag(f"abnormal_{canonical}", True, citation)
+            kind, rank = f"abnormal_{canonical}", 1
         else:
             # Nothing indicates abnormality, so record it as an explicit normal:
             # a decoy needs a cited normal value to be refuted with.
-            features.add_flag(f"normal_{canonical}", True, citation)
-        seen.add(canonical)
+            kind, rank = f"normal_{canonical}", 0
+
+        # A repeated analyte gets exactly one flag, and it must be the worst
+        # reading: haemoglobin falling 148 -> 120 -> 106 means anaemia, so
+        # keeping the earliest (normal) draw would hide the trend that makes the
+        # case. Equal ranks resolve to the latest draw.
+        previous = seen.get(canonical)
+        if previous is not None and previous[1] > rank:
+            continue
+        if previous is not None:
+            features.remove_flag(previous[0])
+        features.add_flag(kind, True, citation)
+        seen[canonical] = (kind, rank)
 
 
 def _is_positive_text(value: str) -> bool:

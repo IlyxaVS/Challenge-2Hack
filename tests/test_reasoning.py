@@ -510,6 +510,56 @@ def test_reference_range_with_unsigned_bounds_does_not_flag_normal_labs() -> Non
     assert not features.has("high_alt")
 
 
+def test_repeated_analyte_reports_the_worst_reading_not_the_first() -> None:
+    """A falling haemoglobin must not be reported as normal."""
+    payload = CasePayload(
+        patient_id="TREND",
+        labs=[
+            LabFinding(name="Hemoglobin", value="148", numeric=148.0, unit="g/L",
+                       reference="135-175", flag="normal"),
+            LabFinding(name="Hemoglobin", value="120", numeric=120.0, unit="g/L",
+                       reference="135-175", flag="low"),
+            LabFinding(name="Hemoglobin", value="106", numeric=106.0, unit="g/L",
+                       reference="135-175", flag="low"),
+        ],
+    )
+    features = extract_features(payload)
+    assert features.has("low_hemoglobin")
+    assert not features.has("normal_hemoglobin")
+    # Exactly one verdict per analyte; a stray second flag would let a decoy
+    # cite the same lab as both normal and abnormal.
+    verdicts = [n for n in features.flags if n.endswith("_hemoglobin")]
+    assert verdicts == ["low_hemoglobin"], verdicts
+
+
+def test_a_later_normal_draw_does_not_downgrade_an_abnormal_one() -> None:
+    payload = CasePayload(
+        patient_id="REBOUND",
+        labs=[
+            LabFinding(name="Creatinine", value="180", numeric=180.0, unit="umol/L",
+                       reference="60-110", flag="high"),
+            LabFinding(name="Creatinine", value="90", numeric=90.0, unit="umol/L",
+                       reference="60-110", flag="normal"),
+        ],
+    )
+    features = extract_features(payload)
+    assert features.has("high_creatinine")
+    assert not features.has("normal_creatinine")
+
+
+def test_hba1c_is_not_a_haemoglobin_count() -> None:
+    """``HbA1c`` contains the "hb" alias but measures glycation, not anaemia."""
+    assert canonical_lab_name(
+        LabFinding(name="HbA1c", value="53", unit="mmol/mol")
+    ) != "hemoglobin"
+    assert canonical_lab_name(
+        LabFinding(name="Glycated haemoglobin", value="7.1", unit="%")
+    ) != "hemoglobin"
+    assert canonical_lab_name(
+        LabFinding(name="Hemoglobin", value="106", unit="g/L")
+    ) == "hemoglobin"
+
+
 def test_note_cleaning_removes_the_stamp_it_extracts() -> None:
     raw = "Day 2 10:00 — Physical exam: dilated pupils. (Day 2 10:00) [doctor_notes.txt]"
     assert note_stamp(raw) == "Day 2 10:00"

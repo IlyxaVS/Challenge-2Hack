@@ -795,6 +795,13 @@ def _parse_labs(raw: Any) -> List[LabFinding]:
         )
 
     def walk(node: Any, prefix: str = "", category: str = "") -> None:
+        # A list of findings ({"results": [{...}, {...}]}) is a very common shape
+        # and must be walked, not skipped: iterating only mappings silently drops
+        # every lab in the file.
+        if isinstance(node, list):
+            for item in node:
+                walk(item, prefix, category)
+            return
         if isinstance(node, Mapping):
             looks_like_finding = any(
                 key in node
