@@ -718,34 +718,41 @@ def timeline_to_payload(timeline: Mapping[str, Any]) -> Dict[str, Any]:
 
     # (source_file, occurred_at) -> regrouped reading, preserving file order.
     grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    # Lab measurements become structured findings instead of flat keys: a flat
+    # ``potassium``/``potassium__unit`` pair makes the engine quote the unit as
+    # if it were the result, and it cannot see the reference interval at all.
+    lab_findings: List[Dict[str, Any]] = []
     for item in measurements:
         metric = _text(item.get("metric"))
         if not metric:
             continue
-        bucket = grouped.setdefault(
-            (_text(item.get("source_file")), _text(item.get("occurred_at"))), {}
-        )
-        value = item.get("value")
+        stamp = _text(item.get("occurred_at"))
         if metric in _TIMELINE_VITAL_METRICS:
-            bucket[_TIMELINE_VITAL_RENAMES.get(metric, metric)] = value
-        else:
-            bucket[metric] = value
-            if _text(item.get("unit")):
-                bucket.setdefault(f"{metric}__unit", _text(item.get("unit")))
+            bucket = grouped.setdefault((_text(item.get("source_file")), stamp), {})
+            bucket[_TIMELINE_VITAL_RENAMES.get(metric, metric)] = item.get("value")
+            continue
+        finding: Dict[str, Any] = {
+            "test": _text(item.get("label")) or metric,
+            "name": _text(item.get("label")) or metric,
+            "value": item.get("value"),
+        }
+        if stamp:
+            finding["timestamp"] = stamp
+        if _text(item.get("unit")):
+            finding["unit"] = _text(item.get("unit"))
+        span = item.get("reference_range")
+        if isinstance(span, Mapping) and span.get("low") is not None:
+            finding["ref_range"] = f"{span['low']:g}-{span['high']:g}"
+        if _text(item.get("status")):
+            finding["flag"] = _text(item.get("status"))
+        lab_findings.append(finding)
 
     vitals: List[Dict[str, Any]] = []
-    labs: List[Dict[str, Any]] = []
     for (source_file, occurred_at), bucket in grouped.items():
         record: Dict[str, Any] = {}
         if occurred_at:
             record["timestamp"] = occurred_at
-        vital_keys = [k for k in bucket if k in _TIMELINE_VITAL_RENAMES.values() or
-                      k in {"temperature", "respiratory_rate"}]
-        lab_keys = [k for k in bucket if k not in vital_keys]
-        if vital_keys:
-            vitals.append({**record, **{k: bucket[k] for k in vital_keys}})
-        if lab_keys:
-            labs.append({**record, **{k: bucket[k] for k in lab_keys}})
+        vitals.append({**record, **bucket})
 
     # Prescriptions and notes are not measurements, so they only survive in the
     # event log. Their `details` mapping preserves the original CSV/JSON columns.
@@ -768,7 +775,7 @@ def timeline_to_payload(timeline: Mapping[str, Any]) -> Dict[str, Any]:
 
     payload: Dict[str, Any] = {
         "vitals": vitals,
-        "labs": labs,
+        "labs": lab_findings,
         "prescriptions": prescriptions,
     }
     if note_lines:

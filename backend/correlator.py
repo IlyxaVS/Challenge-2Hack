@@ -49,6 +49,10 @@ EXTRA_TIME_FORMATS = (
 )
 NUMERIC_VALUE = re.compile(r"^[-+]?\d+(?:\.\d+)?$")
 BLOOD_PRESSURE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
+REFERENCE_RANGE_PATTERN = re.compile(
+    r"^\s*(?P<low>-?\d+(?:\.\d+)?)\s*-\s*(?P<high>-?\d+(?:\.\d+)?)\s*$"
+)
+REFERENCE_UPPER_PATTERN = re.compile(r"^\s*[<>]\s*(?P<high>-?\d+(?:\.\d+)?)\s*$")
 
 # ``=== 2026-03-11 11:15 | ED physician ===`` — the curated note layout, where
 # the header carries the timestamp and the body follows on the next lines.
@@ -75,11 +79,33 @@ DESCRIPTIVE_KEYS = frozenset(
         "status",
         "reference_range",
         "normal_range",
+        "ref_range",
+        "reference",
+        "range",
         "patient_id",
         "patient",
         "category",
     }
 )
+
+# Reference-interval keys a lab record may use to state its own normal window.
+REFERENCE_KEYS = (
+    "reference_range",
+    "ref_range",
+    "normal_range",
+    "reference",
+    "range",
+)
+
+# A lab record may report in a unit other than the one the reference table is
+# written in. ``CREATININE`` is the case that matters clinically: a value of 92
+# is normal in umol/L but would look catastrophic if read as mg/dL.
+UNIT_CONVERSIONS: dict[str, tuple[tuple[str, float], ...]] = {
+    "creatinine": (("umol", 1 / 88.4), ("µmol", 1 / 88.4), ("mcmol", 1 / 88.4)),
+    "glucose": (("mg/dl", 1 / 18.0182),),
+    "hemoglobin": (("g/dl", 10.0),),
+    "troponin": (("ng/l", 1 / 1000),),
+}
 
 # Items that carry no diagnostic signal on their own and are routinely listed
 # in a medication history.
@@ -502,6 +528,43 @@ def _classify(value: float, reference: ReferenceRange) -> tuple[str, float, str]
     return "normal", 0.0, "none"
 
 
+def _reference_interval(text: Any) -> tuple[float, float] | None:
+    """Parse a reference window written as ``59-104``, ``<5`` or ``>60``.
+
+    Returns ``None`` when the text does not describe a usable two-sided window,
+    in which case the built-in table for that metric still applies.
+    """
+    if not isinstance(text, str):
+        return None
+    cleaned = text.strip().replace("\u2013", "-").replace("\u2014", "-")
+    # ``<48 (target <58 in diabetes)`` — the first comparison is the real limit.
+    first = cleaned.split("(")[0].strip()
+    pair = REFERENCE_RANGE_PATTERN.match(first)
+    if pair:
+        low, high = pair.group("low"), pair.group("high")
+        return (float(low), float(high))
+    upper = REFERENCE_UPPER_PATTERN.match(first)
+    if upper:
+        return (0.0, float(upper.group("high")))
+    return None
+
+
+def _convert_units(
+    canonical: str, value: float, unit: Any
+) -> float:
+    """Convert ``value`` into the unit ``REFERENCE_RANGES`` is written in."""
+    if not isinstance(unit, str):
+        return value
+    target = REFERENCE_RANGES[canonical].unit.lower()
+    lowered = unit.strip().lower()
+    if not lowered or lowered == target:
+        return value
+    for suffix, factor in UNIT_CONVERSIONS.get(canonical, ()):
+        if suffix in lowered:
+            return value * factor
+    return value
+
+
 def _evaluate(
     record: dict[str, Any],
     source_file: str,
@@ -511,11 +574,32 @@ def _evaluate(
     time_column = _time_column(record)
     results: list[tuple[str, Measurement]] = []
 
+    declared = next(
+        (record[key] for key in REFERENCE_KEYS if record.get(key) not in (None, "")),
+        None,
+    )
+    declared_unit = record.get("unit") or record.get("units")
+
     for metric_name, value in _measurements(record, time_column):
         canonical = METRIC_ALIASES.get(_normalize_key(metric_name))
         if canonical is None:
             continue
         reference = REFERENCE_RANGES[canonical]
+        # A record that states its own reference interval is the authority: the
+        # bundled table cannot know every assay's unit or age band. The value and
+        # the interval are then already in the same unit, so neither is rescaled.
+        interval = _reference_interval(declared)
+        if interval is not None:
+            reference = replace(
+                reference,
+                unit=str(declared_unit).strip() or reference.unit,
+                low=interval[0],
+                high=interval[1],
+                low_critical=min(reference.low_critical, interval[0]),
+                high_critical=max(reference.high_critical, interval[1]),
+            )
+        else:
+            value = _convert_units(canonical, value, declared_unit)
         status, deviation, severity = _classify(value, reference)
         results.append(
             (
@@ -523,10 +607,10 @@ def _evaluate(
                 Measurement(
                     metric=canonical,
                     label=reference.label,
-                    value=value,
+                    value=round(value, 4),
                     unit=reference.unit,
                     status=status,
-                    deviation=deviation,
+                    deviation=round(deviation, 4),
                     severity=severity,
                     reference_range=reference.as_dict(),
                     source_file=source_file,

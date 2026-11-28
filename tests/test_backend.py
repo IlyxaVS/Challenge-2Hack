@@ -512,3 +512,55 @@ def test_sectioned_doctor_notes_without_a_timestamp_keep_the_header_as_a_label(t
     assert "Nursing handover" in note_events[0].summary
     assert not any("timestamp separator" in warning for warning in timeline.warnings)
 
+
+
+def test_a_lab_that_declares_its_own_reference_window_is_trusted(tmp_path):
+    """``ref_range`` in the file wins over the bundled table.
+
+    ``data/case_3`` reports creatinine in umol/L (normal 59-104). Reading it
+    against the mg/dL window (0.6-1.3) flagged a perfectly normal 92 as a severe
+    high, which sent the reasoner hunting for kidney failure that was not there.
+    """
+    case_dir = _write_case(
+        tmp_path / "case_units",
+        "timestamp,heart_rate\n2026-03-10T09:40,74\n",
+        labs=json.dumps(
+            {
+                "results": [
+                    {
+                        "timestamp": "2026-03-10T09:40",
+                        "test": "Creatinine",
+                        "value": 92,
+                        "unit": "umol/L",
+                        "ref_range": "59-104",
+                    },
+                    {
+                        "timestamp": "2026-03-10T09:40",
+                        "test": "CK",
+                        "value": 21400,
+                        "unit": "U/L",
+                        "ref_range": "39-308",
+                    },
+                ]
+            }
+        ),
+    )
+
+    timeline = load_case(case_dir, "case_units")
+    readings = {m.metric: m for m in timeline.measurements}
+
+    assert readings["creatinine"].status == "normal"
+    assert readings["creatinine"].reference_range == {"low": 59.0, "high": 104.0}
+    assert readings["ck"].status == "high"
+    assert readings["ck"].severity == "severe"
+
+
+def test_an_open_ended_reference_window_is_understood():
+    """``<5`` and ``>60`` are common lab notations and must parse."""
+    from backend.correlator import _reference_interval
+
+    assert _reference_interval("<5") == (0.0, 5.0)
+    assert _reference_interval(">60") == (0.0, 60.0)
+    assert _reference_interval("59-104") == (59.0, 104.0)
+    assert _reference_interval("<48 (target <58 in diabetes)") == (0.0, 48.0)
+    assert _reference_interval("negative") is None
