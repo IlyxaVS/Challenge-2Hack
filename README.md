@@ -21,16 +21,37 @@ In complex clinical cases, surface-level symptoms often point to an obvious—ye
 
 ### 1. Clone the repository
 ```bash
-### 2. Install dependencies
+git clone https://github.com/IlyxaVS/Challenge-2Hack.git
+cd Challenge-2Hack
+```
+
+### 2. Create a virtual environment and install dependencies
 ```bash
+python -m venv .venv
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux
+source .venv/bin/activate
+
 pip install -r requirements.txt
 ```
 
-### 3. Generate the demo cases (until the curated dataset lands)
+The reasoning engine itself is stdlib-only, so `--mode offline` runs even
+without the optional extras. `pandas`, `fastapi` and `streamlit` are what the
+correlator, the API and the dashboard need.
+
+### 3. Check that it works
 ```bash
-python -m tools.generate_demo_cases            # writes data/case_1..3
-python -m tools.generate_demo_cases --force    # overwrite
+pytest -q                                          # 93 tests
+python -m backend.reasoning --list-cases            # case_01, case_1, case_2, case_3
+python -m backend.reasoning --case case_1 --mode offline --stdout
 ```
+
+`data/case_1..3` are the curated cases with answer keys under `eval/truth/`.
+`data/case_01` is the same patient encoded with relative timestamps and
+combined blood-pressure strings, kept to prove the parser is not tied to one
+layout. Do **not** regenerate them with `tools/generate_demo_cases.py --force`,
+that overwrites the curated data.
 
 ## 🧬 AI Reasoning Engine (`backend/reasoning.py`)
 
