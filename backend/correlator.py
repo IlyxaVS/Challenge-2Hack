@@ -714,12 +714,14 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
         for row_number, line in enumerate(lines):
             header = _NOTE_SECTION.match(line)
             if header:
-                raw_time, _, source = header.group(1).partition(" | ")
+                raw_time, _, _source = header.group(1).partition(" | ")
                 occurred_at = (
                     raw_time.strip() if _parse_time(raw_time.strip()) else None
                 )
-                label = source.strip() if occurred_at else header.group(1).strip()
-                sections.append((row_number, occurred_at, [label] if label else []))
+                # A timestamped header is metadata; only the body is the note.
+                # Without a timestamp the header is all the note has to identify it.
+                body = [] if occurred_at else [header.group(1).strip()]
+                sections.append((row_number, occurred_at, body))
                 open_section = True
                 continue
             if not line.strip():

@@ -1,4 +1,4 @@
-﻿# 🩺 Dr. House — Clinical Root-Cause Diagnostics Engine
+# 🩺 Dr. House — Clinical Root-Cause Diagnostics Engine
 
 **Hackathon 2026 | Challenge #2: Dr. House**
 
@@ -42,7 +42,7 @@ correlator, the API and the dashboard need.
 
 ### 3. Check that it works
 ```bash
-pytest -q                                          # 93 tests
+pytest -q                                          # 95 tests (1 xfail)
 python -m backend.reasoning --list-cases            # case_01, case_1, case_2, case_3
 python -m backend.reasoning --case case_1 --mode offline --stdout
 ```
@@ -239,15 +239,22 @@ data shapes and the shared JSON contract.
 
 `POST /diagnose/*` calls `backend.reasoning.run_reasoning` — the three-agent
 pipeline described above — with the correlated timeline. The pipeline regroups
-the timeline back into per-file lists, so the API and the CLI diagnose the same
-data the same way.
+the timeline back into per-file lists, so the API and the CLI reach the same
+diagnosis for every case in `data/`.
+
+Confidence can still differ slightly, because the two entry points feed the
+engine different lab detail: the CLI reads raw files and keeps every reference
+range, while `timeline_to_payload` flattens them into `name__unit` records.
+Only `case_3` is affected today (95% through the API, 90% through the CLI).
+`test_the_cli_and_the_api_agree_on_the_same_case` marks this `xfail` so the gap
+stays visible instead of silently disappearing.
 
 `DR_HOUSE_REASONER=deterministic` swaps in `backend/reasoning_deterministic.py`,
 a small symbolic scorer kept for comparison and for environments where the LLM
 extras are unavailable. It is not the default.
 
 ```bash
-python -m pytest -q          # 93 tests: correlation + reasoning + dashboard
+python -m pytest -q          # 95 tests (1 xfail): correlation + reasoning + dashboard
 ```
 
 ## 🖥️ Dashboard (`frontend/app.py`)

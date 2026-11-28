@@ -500,30 +500,50 @@ def _load_from_files(case_dir: Path) -> CasePayload:
     for row in _read_csv(vitals_path):
         sample = VitalSample(
             timestamp=_clean(
-                _row_get(row, "timestamp", "time", "datetime", "date", "hour")
+                _row_get(row, "timestamp", "time", "datetime", "date", "hour", "occurred_at")
             ),
-            pulse=to_float(_row_get(row, "pulse", "hr", "heart_rate", "heartrate")),
+            pulse=to_float(
+                _row_get(row, "pulse", "hr", "heart_rate", "heartrate", "heart_rate_bpm")
+            ),
             systolic=to_float(
                 _row_get(row, "systolic", "sbp", "systolic_bp", "bp_systolic", "bp")
             ),
             diastolic=to_float(_row_get(row, "diastolic", "dbp", "diastolic_bp")),
             temperature=to_float(
-                _row_get(row, "temperature", "temp", "body_temperature", "t")
+                _row_get(row, "temperature", "temp", "body_temperature", "t", "temperature_c")
             ),
-            spo2=to_float(_row_get(row, "spo2", "oxygen", "sat", "saturation")),
-            respiratory_rate=to_float(_row_get(row, "respiratory_rate", "rr", "resp")),
+            spo2=to_float(
+                _row_get(
+                    row,
+                    "spo2",
+                    "oxygen",
+                    "sat",
+                    "saturation",
+                    "oxygen_saturation_pct",
+                    "oxygen_saturation",
+                )
+            ),
+            respiratory_rate=to_float(
+                _row_get(row, "respiratory_rate", "rr", "resp", "respiratory_rate_bpm")
+            ),
         )
-        if sample.systolic is not None and sample.diastolic is None:
-            text = str(_row_get(row, "bp", "blood_pressure") or "")
+        if sample.systolic is None or sample.diastolic is None:
+            # A combined ``118/76`` cell is the only BP some cases record.
+            text = str(
+                _row_get(row, "bp", "blood_pressure", "blood_pressure_mmhg") or ""
+            )
             if "/" in text:
                 left, _, right = text.partition("/")
-                sample.systolic = to_float(left)
-                sample.diastolic = to_float(right)
+                sample.systolic = sample.systolic or to_float(left)
+                sample.diastolic = sample.diastolic or to_float(right)
         known = {"timestamp", "pulse", "hr", "heart_rate", "heartrate", "systolic",
                  "sbp", "diastolic", "dbp", "temperature", "temp", "spo2", "bp",
                  "blood_pressure", "respiratory_rate", "rr", "resp", "time",
                  "datetime", "date", "hour", "oxygen", "sat", "saturation",
-                 "systolic_bp", "bp_systolic", "diastolic_bp", "body_temperature"}
+                 "systolic_bp", "bp_systolic", "diastolic_bp", "body_temperature",
+                 "occurred_at", "heart_rate_bpm", "temperature_c",
+                 "oxygen_saturation_pct", "oxygen_saturation",
+                 "blood_pressure_mmhg", "respiratory_rate_bpm"}
         for key, value in row.items():
             if re.sub(r"[^a-z0-9]", "", key.lower()) not in known and not _is_missing(value):
                 sample.extra[key.strip()] = str(value).strip()

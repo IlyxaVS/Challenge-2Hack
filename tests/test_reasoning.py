@@ -1,4 +1,4 @@
-"""Tests for the Dr. House reasoning engine (Participant 3 deliverable).
+﻿"""Tests for the Dr. House reasoning engine (Participant 3 deliverable).
 
 Run with:
 
@@ -704,3 +704,56 @@ def test_root_cause_and_false_lead_templates_never_collide() -> None:
     roots = {template.key for template in ROOT_CAUSE_TEMPLATES}
     decoys = {template.key for template in FALSE_LEAD_TEMPLATES}
     assert not (roots & decoys)
+
+
+def test_the_flat_loader_reads_the_alternate_vitals_layout():
+    """``data/case_01`` names its columns differently from the curated cases.
+
+    The CLI loads raw files through ``case_data.load_case`` while the API feeds
+    the correlator's timeline back through ``reasoning.timeline_to_payload``.
+    Both must extract the same measurements, otherwise the two entry points
+    diagnose the same patient at different confidences.
+    """
+    from backend.case_data import load_case as load_raw
+    from backend.correlator import load_case as load_timeline
+    from backend.reasoning import timeline_to_payload
+
+    raw = load_raw("case_01")
+    first = raw.vitals[0]
+    assert first.pulse == 72
+    assert first.systolic == 118
+    assert first.diastolic == 76
+    assert first.temperature == 36.7
+    assert first.spo2 == 99
+
+    timeline = load_timeline(DATA_DIR / "case_01", "case_01")
+    flattened = timeline_to_payload(timeline.as_dict())["vitals"][0]
+    for field in ("pulse", "systolic", "diastolic", "temperature", "spo2"):
+        assert first.__dict__[field] == flattened[field]
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="known gap: timeline_to_payload drops lab units and reference ranges, "
+    "so the API path cannot score case_3 the way the file-backed CLI path does",
+)
+def test_the_cli_and_the_api_agree_on_the_same_case():
+    """Guard the one remaining divergence between the two entry points.
+
+    The CLI reads raw files through ``case_data.load_case``; the API consumes
+    ``correlator.load_case`` flattened by ``timeline_to_payload``. Diagnoses
+    agree for every case, but the flattened labs carry ``name__unit`` records
+    instead of reference ranges, which costs case_3 five confidence points.
+    Unifying the two loaders means changing ``timeline_to_payload`` (or
+    ``case_data._parse_labs``); until then this test records the gap.
+    """
+    from backend.correlator import load_case as load_timeline
+    from backend.reasoning import ReasoningEngine, timeline_to_payload
+
+    for case_id in ("case_1", "case_2", "case_3"):
+        raw = ReasoningEngine(mode="offline").diagnose(case_id).to_dict()
+        timeline = load_timeline(DATA_DIR / case_id, case_id)
+        via_api = ReasoningEngine(mode="offline").diagnose(
+            payload=timeline_to_payload(timeline.as_dict())
+        ).to_dict()
+        assert raw["root_cause"]["diagnosis"] == via_api["root_cause"]["diagnosis"]
+        assert raw["root_cause"]["confidence"] == via_api["root_cause"]["confidence"]
