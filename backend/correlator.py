@@ -52,7 +52,8 @@ BLOOD_PRESSURE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s*$")
 REFERENCE_RANGE_PATTERN = re.compile(
     r"^\s*(?P<low>-?\d+(?:\.\d+)?)\s*-\s*(?P<high>-?\d+(?:\.\d+)?)\s*$"
 )
-REFERENCE_UPPER_PATTERN = re.compile(r"^\s*[<>]\s*(?P<high>-?\d+(?:\.\d+)?)\s*$")
+REFERENCE_UPPER_PATTERN = re.compile(r"^\s*<\s*(?P<high>-?\d+(?:\.\d+)?)\s*$")
+REFERENCE_LOWER_PATTERN = re.compile(r"^\s*>\s*(?P<low>-?\d+(?:\.\d+)?)\s*$")
 
 # ``=== 2026-03-11 11:15 | ED physician ===`` — the curated note layout, where
 # the header carries the timestamp and the body follows on the next lines.
@@ -264,26 +265,35 @@ class Measurement:
         """Deviation as a fraction of the reference span.
 
         Comparing metrics on this scale keeps findings in proportion, so a
-        1.5 °C fever outranks a 2 mmHg rise in systolic pressure.
+        1.5 °C fever outranks a 2 mmHg rise in systolic pressure. An open-ended
+        window (``<5``, ``>60``) has no span, so the raw deviation is used.
         """
-        span = self.reference_range["high"] - self.reference_range["low"]
+        low, high = self.reference_range.get("low"), self.reference_range.get("high")
+        if low is None or high is None:
+            return self.deviation
+        span = high - low
         return round(self.deviation / span, 4) if span > 0 else self.deviation
 
     @property
     def summary(self) -> str:
-        band = (
-            f"{self.reference_range['low']:g}-{self.reference_range['high']:g} "
-            f"{self.unit}"
-        ).strip()
+        low, high = self.reference_range.get("low"), self.reference_range.get("high")
+        if low is None and high is None:
+            band = "an unstated reference range"
+        elif low is None:
+            band = f"<{high:g} {self.unit}".strip()
+        elif high is None:
+            band = f">{low:g} {self.unit}".strip()
+        else:
+            band = f"{low:g}-{high:g} {self.unit}".strip()
+        value = self.value if isinstance(self.value, float) else self.value
+        shown = f"{value:g}" if isinstance(value, (int, float)) else str(value)
+        unit = f" {self.unit}" if self.unit else ""
         if not self.is_abnormal:
-            return (
-                f"{self.label} {self.value:g} {self.unit} is within the reference "
-                f"range {band}."
-            )
+            return f"{self.label} {shown}{unit} is within the reference range {band}."
         relation = "above" if self.status == "high" else "below"
         return (
-            f"{self.label} {self.value:g} {self.unit} is {relation} the "
-            f"reference range {band} ({self.severity} deviation)."
+            f"{self.label} {shown}{unit} is {relation} the reference range {band} "
+            f"({self.severity} deviation)."
         )
 
     def citation(self) -> str:
@@ -528,11 +538,11 @@ def _classify(value: float, reference: ReferenceRange) -> tuple[str, float, str]
     return "normal", 0.0, "none"
 
 
-def _reference_interval(text: Any) -> tuple[float, float] | None:
+def _reference_interval(text: Any) -> tuple[float | None, float | None] | None:
     """Parse a reference window written as ``59-104``, ``<5`` or ``>60``.
 
-    Returns ``None`` when the text does not describe a usable two-sided window,
-    in which case the built-in table for that metric still applies.
+    An open-ended bound comes back as ``None`` on the unconstrained side.
+    Returns ``None`` when the text does not describe a usable window at all.
     """
     if not isinstance(text, str):
         return None
@@ -541,12 +551,42 @@ def _reference_interval(text: Any) -> tuple[float, float] | None:
     first = cleaned.split("(")[0].strip()
     pair = REFERENCE_RANGE_PATTERN.match(first)
     if pair:
-        low, high = pair.group("low"), pair.group("high")
-        return (float(low), float(high))
+        return (float(pair.group("low")), float(pair.group("high")))
     upper = REFERENCE_UPPER_PATTERN.match(first)
     if upper:
-        return (0.0, float(upper.group("high")))
+        return (None, float(upper.group("high")))
+    lower = REFERENCE_LOWER_PATTERN.match(first)
+    if lower:
+        return (float(lower.group("low")), None)
     return None
+
+
+def _classify_bounds(
+    value: float,
+    low: float | None,
+    high: float | None,
+    low_critical: float | None = None,
+    high_critical: float | None = None,
+) -> tuple[str, float, str]:
+    """Classify ``value`` against a window that may be open on either side."""
+    if high is not None and value > high:
+        span = (high_critical - high) if high_critical is not None and high_critical > high else None
+        score = ((value - high) / span if span else 1.0)
+        return "high", round(value - high, 4), _severity_from_score(score)
+    if low is not None and value < low:
+        span = (low - low_critical) if low_critical is not None and low_critical < low else None
+        score = ((low - value) / span if span else 1.0)
+        return "low", round(low - value, 4), _severity_from_score(score)
+    return "normal", 0.0, "none"
+
+
+def _severity_from_score(score: float) -> str:
+    score = max(score, 0.0)
+    if score >= 0.8:
+        return "severe"
+    if score >= 0.33:
+        return "moderate"
+    return "mild"
 
 
 def _convert_units(
@@ -570,7 +610,12 @@ def _evaluate(
     source_file: str,
     occurred_at: str | None,
 ) -> list[tuple[str, Measurement]]:
-    """Build measurements for every recognised, parseable value in a record."""
+    """Build measurements for every recognised, parseable value in a record.
+
+    A metric the reference table does not know is still kept when the record
+    states its own window: urea, LDH and phosphate are what make a
+    rhabdomyolysis case legible, and dropping them loses real evidence.
+    """
     time_column = _time_column(record)
     results: list[tuple[str, Measurement]] = []
 
@@ -579,40 +624,65 @@ def _evaluate(
         None,
     )
     declared_unit = record.get("unit") or record.get("units")
+    interval = _reference_interval(declared)
 
     for metric_name, value in _measurements(record, time_column):
-        canonical = METRIC_ALIASES.get(_normalize_key(metric_name))
+        normalized = _normalize_key(metric_name)
+        canonical = METRIC_ALIASES.get(normalized)
+
         if canonical is None:
+            if interval is None or interval == (None, None):
+                continue
+            low, high = interval
+            status, deviation, severity = _classify_bounds(value, low, high)
+            results.append(
+                (
+                    normalized,
+                    Measurement(
+                        metric=normalized,
+                        label=str(metric_name).strip(),
+                        value=value,
+                        unit=str(declared_unit).strip() if declared_unit else "",
+                        status=status,
+                        deviation=deviation,
+                        severity=severity,
+                        reference_range={"low": low, "high": high},
+                        source_file=source_file,
+                        occurred_at=occurred_at,
+                    ),
+                )
+            )
             continue
+
         reference = REFERENCE_RANGES[canonical]
         # A record that states its own reference interval is the authority: the
         # bundled table cannot know every assay's unit or age band. The value and
         # the interval are then already in the same unit, so neither is rescaled.
-        interval = _reference_interval(declared)
-        if interval is not None:
-            reference = replace(
-                reference,
-                unit=str(declared_unit).strip() or reference.unit,
-                low=interval[0],
-                high=interval[1],
-                low_critical=min(reference.low_critical, interval[0]),
-                high_critical=max(reference.high_critical, interval[1]),
+        if interval is not None and interval != (None, None):
+            low, high = interval
+            status, deviation, severity = _classify_bounds(
+                value, low, high,
+                reference.low_critical if low is not None else None,
+                reference.high_critical if high is not None else None,
             )
+            unit = str(declared_unit).strip() if declared_unit else reference.unit
         else:
             value = _convert_units(canonical, value, declared_unit)
-        status, deviation, severity = _classify(value, reference)
+            low, high = reference.low, reference.high
+            status, deviation, severity = _classify(value, reference)
+            unit = reference.unit
         results.append(
             (
-                _normalize_key(metric_name),
+                normalized,
                 Measurement(
                     metric=canonical,
                     label=reference.label,
-                    value=round(value, 4),
-                    unit=reference.unit,
+                    value=value,
+                    unit=unit,
                     status=status,
-                    deviation=round(deviation, 4),
+                    deviation=deviation,
                     severity=severity,
-                    reference_range=reference.as_dict(),
+                    reference_range={"low": low, "high": high},
                     source_file=source_file,
                     occurred_at=occurred_at,
                 ),

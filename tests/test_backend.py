@@ -556,11 +556,15 @@ def test_a_lab_that_declares_its_own_reference_window_is_trusted(tmp_path):
 
 
 def test_an_open_ended_reference_window_is_understood():
-    """``<5`` and ``>60`` are common lab notations and must parse."""
+    """``<5`` and ``>60`` are common lab notations and must parse.
+
+    The unconstrained side stays ``None`` so the check is one-sided: ``>60``
+    must never flag a value of 76 as too low.
+    """
     from backend.correlator import _reference_interval
 
-    assert _reference_interval("<5") == (0.0, 5.0)
-    assert _reference_interval(">60") == (0.0, 60.0)
+    assert _reference_interval("<5") == (None, 5.0)
+    assert _reference_interval(">60") == (60.0, None)
     assert _reference_interval("59-104") == (59.0, 104.0)
-    assert _reference_interval("<48 (target <58 in diabetes)") == (0.0, 48.0)
+    assert _reference_interval("<48 (target <58 in diabetes)") == (None, 48.0)
     assert _reference_interval("negative") is None

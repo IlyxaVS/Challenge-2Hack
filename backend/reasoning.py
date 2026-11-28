@@ -741,8 +741,14 @@ def timeline_to_payload(timeline: Mapping[str, Any]) -> Dict[str, Any]:
         if _text(item.get("unit")):
             finding["unit"] = _text(item.get("unit"))
         span = item.get("reference_range")
-        if isinstance(span, Mapping) and span.get("low") is not None:
-            finding["ref_range"] = f"{span['low']:g}-{span['high']:g}"
+        if isinstance(span, Mapping):
+            low, high = span.get("low"), span.get("high")
+            if low is not None and high is not None:
+                finding["ref_range"] = f"{low:g}-{high:g}"
+            elif high is not None:
+                finding["ref_range"] = f"<{high:g}"
+            elif low is not None:
+                finding["ref_range"] = f">{low:g}"
         if _text(item.get("status")):
             finding["flag"] = _text(item.get("status"))
         lab_findings.append(finding)

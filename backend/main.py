@@ -62,7 +62,7 @@ class MeasurementResponse(BaseModel):
     deviation: float
     relative_deviation: float
     severity: str
-    reference_range: dict[str, float]
+    reference_range: dict[str, float | None]
     source_file: str
     occurred_at: str | None
     is_abnormal: bool
