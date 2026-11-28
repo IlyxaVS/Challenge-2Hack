@@ -166,6 +166,12 @@ timeline that the reasoning engine can cite, and the API exposes it.
   adult reference interval and reported with its `status` (`low`/`normal`/`high`),
   `deviation`, `relative_deviation` (deviation as a fraction of the reference
   span, so a fever outranks a marginal blood-pressure rise) and `severity`.
+  When the source record states its own interval (`ref_range`, `reference`,
+  `range`, including `<5` and `>60` forms), that interval wins: assays differ in
+  unit, so reading 92 µmol/L of creatinine against a 0.6–1.3 mg/dL window would
+  flag a normal result as a severe high. A lab the bundled table does not know
+  is still kept when the record gives it a window, which is what makes urea,
+  LDH, phosphate and calcium visible in `case_3`.
 * **Noise filtering.** Supportive items (vitamins, supplements, saline), records
   with no populated values and prescriptions dispensed more than 90 days before
   the first clinical observation are excluded from the evidence chain. Readings
