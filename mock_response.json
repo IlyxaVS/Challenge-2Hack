@@ -1,0 +1,26 @@
+{
+  "patient_id": "CASE_01",
+  "patient_summary": "Female, 34 years old. Chief complaints: heart rate 132 bpm, blurred vision, dry mouth, and mild confusion.",
+  "false_leads": [
+    {
+      "hypothesis": "Acute viral infection / viral myocarditis",
+      "initial_confidence": "78%",
+      "refutation_reason": "White blood cell count and C-reactive protein (CRP) are completely normal in lab_results.json. No cough, sore throat, or respiratory symptoms present."
+    },
+    {
+      "hypothesis": "Primary cardiac arrhythmia",
+      "initial_confidence": "64%",
+      "refutation_reason": "No prior history of cardiac conditions. Simultaneous onset of dilated pupils (mydriasis) and flushed dry skin points to a systemic toxidrome rather than an isolated heart rhythm disorder."
+    }
+  ],
+  "root_cause": {
+    "diagnosis": "Systemic anticholinergic toxicity (atropine poisoning)",
+    "confidence": "94%",
+    "hidden_trigger": "Atropine 1% ophthalmic eye drops (prescribed 48 hours prior in pharmacy_prescriptions.csv)"
+  },
+  "evidence_chain": [
+    "1. Pharmacy record (Day 1, 14:00): Patient purchased Atropine 1% eye drops prescribed by an ophthalmologist [pharmacy_prescriptions.csv].",
+    "2. Vitals telemetry (Day 2, 09:30): Sudden spike in resting heart rate from 72 bpm to 132 bpm and temperature rise to 37.9°C [vitals.csv].",
+    "3. Clinical notes (Day 3, 11:15): Physician documented dilated non-reactive pupils and dry, flushed skin — completing the classic anticholinergic toxidrome triad [doctor_notes.txt]."
+  ]
+}
