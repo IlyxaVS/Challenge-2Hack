@@ -31,6 +31,7 @@ __all__ = [
     "score_template",
     "rank_root_causes",
     "rank_false_leads",
+    "ranked_false_leads_any",
     "ToxidromeKb",
 ]
 
@@ -309,6 +310,8 @@ ROOT_CAUSE_TEMPLATES: Tuple[HypothesisTemplate, ...] = (
         mechanism="Opioid agonism causes miosis, respiratory depression and sedation.",
         support={
             "symptom_coma": 4.0,
+            "symptom_sedation": 3.0,
+            "symptom_miosis": 5.0,
             "hypoxia": 3.0,
             "med_opioid": 5.0,
             "bradycardia": 1.5,
@@ -588,6 +591,20 @@ def rank_false_leads(
         key=lambda item: (item.support, item.refutation), reverse=True
     )
     return plausible[:limit]
+
+
+def ranked_false_leads_any(
+    features: ClinicalFeatures, limit: int = 3
+) -> List[ScoredHypothesis]:
+    """Every decoy with any support at all, ignoring ``min_support``.
+
+    Used only to top up stage 1 when a sparse presentation leaves fewer than the
+    two hypotheses the contract requires: a first-pass doctor would still offer a
+    second idea, and silently emitting one is worse than naming a weaker one.
+    """
+    scored = [score_template(t, features) for t in FALSE_LEAD_TEMPLATES]
+    scored.sort(key=lambda item: (item.support, item.refutation), reverse=True)
+    return scored[:limit]
 
 
 # --------------------------------------------------------------------------- #

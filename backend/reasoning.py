@@ -672,6 +672,27 @@ def diagnose_payload(
     return engine.diagnose(case_id, payload=enriched).response
 
 
+def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
+    """Compatibility entry point for ``backend/main.py``.
+
+    ``correlator.parse_case()`` returns a raw dict (``vitals``, ``lab_results``,
+    ``pharmacy``, ``doctor_notes``) rather than a contract-shaped payload, so the
+    keys are mapped onto the payload schema the engine understands. The optional
+    ``_case_id`` that ``main.py`` injects becomes the ``patient_id`` fallback.
+    """
+    raw = case_data if isinstance(case_data, Mapping) else {}
+    payload: Dict[str, Any] = {
+        "patient_id": raw.get("_case_id") or raw.get("patient_id"),
+        "vitals": raw.get("vitals"),
+        "labs": raw.get("labs") or raw.get("lab_results"),
+        "prescriptions": raw.get("prescriptions") or raw.get("pharmacy"),
+        "doctor_notes": raw.get("doctor_notes") or raw.get("notes"),
+    }
+    if isinstance(raw.get("demographics"), str):
+        payload["demographics"] = raw["demographics"]
+    return diagnose_payload(payload)
+
+
 # --------------------------------------------------------------------------- #
 # CLI
 # --------------------------------------------------------------------------- #

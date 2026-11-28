@@ -1,16 +1,1 @@
-Day 1 10:00 — Complaint: fever 37.4 C, headache, nasal congestion, fatigue.
-Day 1 11:00 — Impression: viral upper respiratory infection. Symptomatic treatment advised.
-Day 3 09:00 — Complaint: severe muscle pain in thighs and calves, generalized weakness, cannot climb stairs.
-Day 3 14:00 — Complaint: urine is dark, cola-coloured since yesterday, reduced volume.
-Day 4 11:20 — Laboratory: CK markedly elevated, creatinine rising, urine myoglobin positive.
-Day 4 13:00 — Objective: lower limbs tender to palpation, reduced power 4/5 proximally, no chest pain.
-Day 4 15:00 — No dysuria, no flank pain, no cough. Urine nitrites negative.
-Day 5 08:00 — Complaint: weakness worse, urine output 300 ml per day, blood pressure 106/68.
-Day 5 10:00 — Medication reconciliation: clarithromycin started 6 days ago while continuing atorvastatin.
-
-## Administrative
-Patient requested a copy of the laboratory report.
-Pharmacy loyalty card scanned.
-Called the family contact twice, no answer.
-Breakfast refused, lunch tolerated.
-Insurance documents submitted to the registry.
+Patient presents with sudden weakness, muscle pain, and dark urine. No fever. Elevated heart rate and high temperature noted. No respiratory symptoms. History includes statin use and recent antifungal prescription. Possible statin-induced rhabdomyolysis.

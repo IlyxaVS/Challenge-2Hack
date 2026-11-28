@@ -23,7 +23,13 @@ from pathlib import Path
 
 import pytest
 
-from backend.case_data import LabFinding, clean_note_text, load_case, note_stamp
+from backend.case_data import (
+    CasePayload,
+    LabFinding,
+    clean_note_text,
+    load_case,
+    note_stamp,
+)
 from backend.contract import (
     ContractError,
     check_response,
@@ -239,6 +245,41 @@ def test_an_unseen_case_is_reasoned_not_recognised(tmp_path: Path) -> None:
     assert "anticholinergic" in response["root_cause"]["diagnosis"].lower()
 
 
+def test_cardinal_opioid_signs_drive_the_opioid_differential(tmp_path: Path) -> None:
+    """Miosis and sedation are opioid-defining and must reach the KB on their own."""
+    case = tmp_path / "case_opioid"
+    case.mkdir()
+    (case / "vitals.csv").write_text(
+        "timestamp,heart_rate,bp_systolic,bp_diastolic,temperature,spo2\n"
+        "2024-06-01T08:00,52,98,60,35.9,88\n"
+        "2024-06-01T09:00,48,92,58,35.8,84\n",
+        encoding="utf-8",
+    )
+    (case / "lab_results.json").write_text(
+        json.dumps({"timestamp": "2024-06-01T08:30", "wbc": 7.1, "crp": 1.0}),
+        encoding="utf-8",
+    )
+    (case / "pharmacy_prescriptions.csv").write_text(
+        "timestamp,medication,dosage,unit,notes\n"
+        "2024-05-28T10:00,Oxycodone,10,mg,Pain\n",
+        encoding="utf-8",
+    )
+    (case / "doctor_notes.txt").write_text(
+        "Patient found drowsy with pinpoint pupils. No fever. Slow breathing noted.",
+        encoding="utf-8",
+    )
+
+    features = extract_features(load_case(case))
+    assert "symptom_miosis" in features.flags
+    assert "symptom_sedation" in features.flags
+
+    response = diagnose_case(case, mode="offline")
+    assert check_response(response).ok
+    assert "opioid" in response["root_cause"]["diagnosis"].lower()
+    cited = " ".join(response["evidence_chain"])
+    assert "pinpoint pupils" in cited
+
+
 def test_a_case_missing_its_trigger_prescription_still_reasons(tmp_path: Path) -> None:
     """With the pharmacy timeline removed the answer must fall back to the data."""
     clone = tmp_path / "case_no_rx"
@@ -292,11 +333,20 @@ def test_positive_and_normal_are_mutually_exclusive() -> None:
 
 
 def test_clause_scoped_negation_does_not_deny_a_symptom_in_another_clause() -> None:
-    payload = load_case(_case_dir("case_1"))
+    # Built inline rather than read from a fixture: the trap belongs to the
+    # extractor, and the shared team cases do not happen to contain the wording.
+    payload = CasePayload(
+        patient_id="TRAP",
+        doctor_notes="Day 2 10:00 — Physical exam: dilated pupils, flushed dry skin; "
+        "no sweating, no tearing.",
+    )
     features = extract_features(payload)
-    # The note says "no sweating": that is anhidrosis, a positive finding, and it
-    # must never be filed as the patient denying sweating-related complaints.
+    # "no sweating" is a *positive* finding of anhidrosis, and it must never be
+    # filed as the patient denying sweating-related complaints.
     assert features.has("symptom_anhidrosis")
+    assert not features.has("denies_anhidrosis")
+    # The negation is scoped to its own clause: the pupillary finding survives.
+    assert features.has("symptom_mydriasis")
 
 
 def test_reference_range_with_unsigned_bounds_does_not_flag_normal_labs() -> None:

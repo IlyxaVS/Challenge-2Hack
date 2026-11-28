@@ -1,7 +1,6 @@
-timestamp,pulse,systolic,diastolic,temperature,spo2,respiratory_rate
-Week 1 Mon,78,148,92,,97,16
-Week 1 Thu,,148,,36.5,,
-Week 3 Mon,82,158,98,36.4,97,16
-Week 3 Fri,82,152,98,,97,16
-Week 5 Mon,86,,100,36.6,97,16
-Week 5 Wed,86,162,100,,,16
+timestamp,heart_rate,bp_systolic,bp_diastolic,temperature
+2023-01-02T08:00,68,115,75,36.5
+2023-01-02T09:00,72,118,78,36.6
+2023-01-02T10:00,80,122,80,36.8
+2023-01-02T11:00,85,125,82,36.9
+2023-01-02T12:00,90,130,85,37.2

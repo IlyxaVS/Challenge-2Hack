@@ -1,5 +1,5 @@
-timestamp,drug,dose,route,prescriber,source,action,note
-Week 2 Mon,Amlodipine 5 mg,1 tablet daily,oral,Family doctor (Dr. Melnyk),Pharmacy #3,purchased,Started for newly detected hypertension
-Week 2 Mon,Ferrous sulfate 200 mg,1 tablet daily,oral,Family doctor (Dr. Melnyk),Pharmacy #3,purchased,Empirical iron supplementation for anaemia
-Week 3 Wed,Ibuprofen 400 mg,as needed,oral,self,Pharmacy #7,purchased,Abdominal cramps
-Week 4 Thu,Omeprazole 20 mg,1 capsule daily,oral,Family doctor (Dr. Melnyk),Pharmacy #3,purchased,Epigastric pain
+timestamp,medication,dosage,unit,notes
+2022-11-20T09:30,Lead Chelation Agent,500,mg,"Prescribed for elevated lead"
+2022-12-05T14:00,Vitamin D,2000,IU,"Supplement"
+2022-12-15T10:00,Ibuprofen,200,mg,"Pain relief"
+2022-12-20T08:00,Paracetamol,500,mg,"Fever"

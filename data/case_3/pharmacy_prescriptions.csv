@@ -1,6 +1,5 @@
-timestamp,drug,dose,route,prescriber,source,action,note
-Month -8,Atorvastatin 40 mg,1 tablet nightly,oral,Cardiologist (Dr. Shevchenko),Pharmacy #21,dispensed,"Long-term lipid control, well tolerated"
-Day -6,Clarithromycin 500 mg,1 tablet twice daily for 7 days,oral,Family doctor (Dr. Bondar),Pharmacy #5,purchased,Prescribed for persistent sinusitis
-Day -5,Xylometazoline nasal spray,2 sprays daily,nasal,self,Pharmacy #5,purchased,
-Day 2,Ibuprofen 400 mg,1 tablet three times daily,oral,self,Pharmacy #5,purchased,For muscle pain
-Day 3,Oral rehydration salts,2 sachets daily,oral,self,Pharmacy #5,purchased,"Reduced urine output, dry mouth"
+timestamp,medication,dosage,unit,notes
+2022-12-28T09:15,Statin,20,mg,"Cholesterol control"
+2022-12-30T14:20,Antifungal,100,mg,"Treat fungal infection"
+2022-12-15T11:00,Vitamin B12,500,µg,"Supplement"
+2022-12-20T08:45,Amoxicillin,500,mg,"Prescribed for suspected infection"

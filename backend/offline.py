@@ -43,6 +43,7 @@ from .medical_kb import (
     ToxidromeKb,
     rank_false_leads,
     rank_root_causes,
+    ranked_false_leads_any,
     score_template,
 )
 
@@ -204,9 +205,32 @@ def _strip_note_prefix(line: str) -> str:
         flags=re.IGNORECASE,
     )
     text = text.strip(" .;—–")
-    if len(text) > 110:
-        text = text[:107] + "..."
+    if len(text) > _NOTE_QUOTE_LIMIT:
+        text = _truncate_on_clause(text, _NOTE_QUOTE_LIMIT)
     return text[:1].upper() + text[1:] if text else text
+
+
+#: Longest excerpt of a free-text note a citation will quote.
+_NOTE_QUOTE_LIMIT = 160
+
+
+def _truncate_on_clause(text: str, limit: int) -> str:
+    """Shorten a quote at a clause boundary instead of mid-word.
+
+    Note files sometimes hold one long paragraph. Cutting at a fixed character
+    count leaves a dangling fragment ("...Environmental exposure suspected due to
+    recent home") that reads as if the record were damaged, so the cut falls back
+    through the punctuation the sentence already has.
+    """
+    if len(text) <= limit:
+        return text
+    window = text[:limit]
+    for separator in ("; ", ", ", " — ", " – ", " "):
+        cut = window.rfind(separator)
+        # A very early separator would throw away most of the quote.
+        if cut >= limit // 2:
+            return window[:cut].rstrip(" .;,—–")
+    return window.rstrip(" .;,—–")
 
 
 def _bias_for(template_key: str) -> str:
@@ -557,6 +581,39 @@ def _build_evidence_chain(
     """
     events: List[_ChainEvent] = []
     seen_texts: set = set()
+    seen_keys: List[str] = []
+
+    def content_key(text: str) -> str:
+        """Identity of the underlying *fact*, ignoring the citation furniture.
+
+        "Exposure identified: environmental exposure ..." and "Clinical note:
+        environmental exposure ..." are the same observation in two frames, and
+        both reaching the chain reads as padding.
+        """
+        body = _plain(text)
+        body = re.sub(r"^[A-Za-z][A-Za-z /]*\([^)]*\)\s*:\s*", "", body)
+        body = re.sub(r"^[A-Za-z][A-Za-z /]*:\s*", "", body)
+        body = re.sub(r"^\d+\.\s*", "", body)
+        return re.sub(r"[^a-z0-9а-яіїєґ]+", " ", body.lower()).strip()
+
+    def already_present(key: str) -> bool:
+        """True when this fact is on the chain in any frame.
+
+        A trigger link embellishes the same note sentence its supporting finding
+        quotes ("... renovation — confirmed by lead 5.2" vs "... renovation"), so
+        an exact key match is not enough: one body containing the other is the
+        same observation.
+        """
+        if not key:
+            return False
+        if key in seen_texts:
+            return True
+        for existing in seen_keys:
+            if len(existing) < 30 or len(key) < 30:
+                continue
+            if key in existing or existing in key:
+                return True
+        return False
 
     def add(
         text: str,
@@ -565,11 +622,17 @@ def _build_evidence_chain(
         topic: str = "",
     ) -> bool:
         normalised = re.sub(r"\s+", " ", text.strip())
-        if not normalised or normalised in seen_texts:
+        if not normalised:
+            return False
+        key = content_key(normalised)
+        if normalised in seen_texts or already_present(key):
             return False
         if topic and topic in {event.topic for event in events}:
             return False
         seen_texts.add(normalised)
+        if key:
+            seen_texts.add(key)
+            seen_keys.append(key)
         events.append(
             _ChainEvent(
                 text=normalised,
@@ -944,6 +1007,28 @@ class OfflineReasoner:
                         "initial_confidence": f"{round(scored.initial_confidence)}%",
                         "reasoning": scored.template.mechanism
                         or "Suggested by the presenting vital signs and complaints.",
+                    }
+                )
+
+        # A sparse presentation can still leave one decoy: no template reached its
+        # support threshold on vitals and notes alone. The first-pass doctor would
+        # not stop at a single idea, so fall back to the best-supported remaining
+        # templates — flagged as weakly supported rather than silently dropped.
+        if len(hypotheses) < 2:
+            for scored in ranked_false_leads_any(visible):
+                if len(hypotheses) >= 2:
+                    break
+                if scored.support <= 0:
+                    break
+                if any(h["hypothesis"] == scored.template.diagnosis for h in hypotheses):
+                    continue
+                hypotheses.append(
+                    {
+                        "hypothesis": scored.template.diagnosis,
+                        "initial_confidence": f"{round(scored.initial_confidence)}%",
+                        "reasoning": scored.template.mechanism or (
+                            "Suggested by the presenting vital signs and complaints."
+                        ),
                     }
                 )
         if not hypotheses:
@@ -1329,7 +1414,13 @@ def _discriminating_citations(features: ClinicalFeatures, limit: int = 5) -> Lis
 
 def _pointing_at(features: ClinicalFeatures) -> str:
     """The single most discriminating observation the decoys cannot explain."""
-    citations = _discriminating_citations(features, limit=2)
+    citations = [
+        # Each quote already carries its own "[source]" tag; leaving them in would
+        # embed a tag mid-sentence and break the one-citation-per-argument rule.
+        _plain(citation)
+        for citation in _discriminating_citations(features, limit=2)
+    ]
+    citations = [citation for citation in citations if citation]
     if not citations:
         return (
             "No single discriminating feature could be isolated from the supplied data."

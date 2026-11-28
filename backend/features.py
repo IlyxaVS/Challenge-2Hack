@@ -17,7 +17,14 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
-from .case_data import CasePayload, LabFinding, Prescription, note_stamp, to_float
+from .case_data import (
+    CasePayload,
+    LabFinding,
+    Prescription,
+    clause_for,
+    note_stamp,
+    to_float,
+)
 
 __all__ = [
     "ClinicalFeatures",
@@ -54,7 +61,8 @@ MED_KEYWORDS: Dict[str, Tuple[str, ...]] = {
     ),
     "azole": (
         "azole", "itraconazole", "ketoconazole", "fluconazole", "voriconazole",
-        "posaconazole", "miconazole", "итраконазол", "ітраконазол", "флуконазол",
+        "posaconazole", "miconazole", "antifungal", "итраконазол", "ітраконазол",
+        "флуконазол", "протигрибков",
         "ketoconazol", "clotrimazole",
     ),
     "antibiotic": (
@@ -109,6 +117,14 @@ SYMPTOM_KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "mydriasis": (
         "dilated pupil", "dilated pupils", "mydriasis", "розширен", "расширен",
         "non-reactive pupil", "nonreactive pupil", "midriasis",
+    ),
+    "miosis": (
+        "pinpoint pupil", "pinpoint pupils", "miosis", "miotic", "miotic pupils",
+        "constricted pupil", "constricted pupils", "звужені зіниці", "суженные зрачки",
+    ),
+    "sedation": (
+        "drowsy", "drowsiness", "sedated", "somnolen", "obtunded", "sleepy",
+        "сонлив", "загальмован", "оглушен",
     ),
     "blurred_vision": (
         "blurred vision", "blurring of vision", "vision blurring", "diplopia",
@@ -179,7 +195,9 @@ SYMPTOM_KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "gum_line": ("lead line", "gum discoloration", "burton line", "blue line on gums",
                  "смуга на яснах", "кайма на деснах"),
     "hypertension_signs": ("high blood pressure", "hypertension", "гіпертензія",
-                           "гипертензия", "elevated bp"),
+                           "гипертензия", "elevated bp", "fluctuating blood pressure",
+                           "labile blood pressure", "blood pressure swings",
+                           "коливання тиску"),
     "sports_supplement": ("supplement", "protein shake", "creatine", "bcaa",
                           "спортивне харчування", "спортивное питание"),
     "renovation": ("renovation", "repair work", "old paint", "peeling paint",
@@ -458,7 +476,7 @@ _LAB_THRESHOLDS: Dict[str, float] = {
     "ast": 60.0,
     "bilirubin": 25.0,    # µmol/L
     "tsh": 4.5,
-    "lead": 10.0,         # µg/dL
+    "lead": 5.0,          # µg/dL — adult BLL reference value (NIOSH/ACGIH)
     "ala": 6.0,           # mg/L
     "ldh": 280.0,
     "amylase": 120.0,
@@ -516,6 +534,14 @@ def canonical_lab_name(lab: LabFinding) -> Optional[str]:
             # "CK-MB" is a different analyte; only accept the total CK assay.
             if "mb" in name and "ck" in name:
                 continue
+        if canonical == "lead":
+            # A bare "lead" key is the blood level; "urine lead" is a different
+            # specimen and must fall through to its own entry below.
+            if "urine" in name or "сечі" in name:
+                continue
+            if name.strip() == "lead" or any(alias in name for alias in aliases):
+                return canonical
+            continue
         if any(alias in name for alias in aliases):
             return canonical
     return None
@@ -699,9 +725,10 @@ def _extract_notes(payload: CasePayload, features: ClinicalFeatures) -> None:
                 if matched is None:
                     continue
                 timestamp = _guess_timestamp(stripped)
-                description = stripped.lstrip("-*•0123456789. )")
-                if len(description) > 220:
-                    description = description[:217] + "..."
+                # Quote only the clause that carries the finding: the shared team
+                # fixtures keep the whole note in one paragraph, and citing that
+                # paragraph once per symptom would repeat it down the whole chain.
+                description = clause_for(stripped, matched)
                 citation = _cite(
                     description + (f" ({timestamp})" if timestamp else ""), file_name
                 )

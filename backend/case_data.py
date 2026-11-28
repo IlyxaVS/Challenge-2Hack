@@ -32,6 +32,8 @@ __all__ = [
     "locate_case_dir",
     "note_stamp",
     "clean_note_text",
+    "note_clauses",
+    "clause_for",
     "CASE_FILE_NAMES",
     "DEFAULT_DATA_DIR",
 ]
@@ -728,6 +730,48 @@ def clean_note_text(text: str) -> str:
     )
     cleaned = _TRAILING_STAMP_RE.sub("", cleaned)
     return cleaned.strip(" .;—–-")
+
+
+#: Sentence terminators, but not the dot inside "1.2 mg/dL" or a decimal.
+_SENTENCE_END_RE = re.compile(r"(?<=[a-z\)\]])\s*\.\s+(?=[A-ZА-ЯІЇЄҐ])")
+
+
+def note_clauses(text: str) -> List[str]:
+    """Split free-text notes into the shortest quotable clinical statements.
+
+    A note file may be a tidy list of timestamped observations or — as the shared
+    team fixtures are — a single free-text paragraph. Quoting the whole paragraph
+    for every finding makes the evidence chain cite the same run-on sentence
+    several times, so a citation has to name the clause that actually carries the
+    finding. Commas are *not* split on: "weakness, muscle pain, and dark urine"
+    is one statement, and cutting it mid-list would misquote the record.
+    """
+    clauses: List[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        for sentence in _SENTENCE_END_RE.split(stripped):
+            for part in re.split(r";\s+", sentence):
+                cleaned = part.strip(" .;—–-")
+                if cleaned:
+                    clauses.append(cleaned)
+    return clauses
+
+
+def clause_for(text: str, keyword: str) -> str:
+    """The clause of ``text`` containing ``keyword``, else the shortest line.
+
+    Splitting on sentence boundaries keeps a citation honest: it quotes the
+    observation that was actually recorded, not the whole note.
+    """
+    needle = (keyword or "").lower()
+    clauses = note_clauses(text)
+    if needle:
+        for clause in clauses:
+            if needle in clause.lower():
+                return clause
+    return clauses[0] if clauses else text.strip()
 
 
 def _parse_labs(raw: Any) -> List[LabFinding]:

@@ -14,6 +14,7 @@
 #   GEMINI_API_KEY      https://generativelanguage.googleapis.com/v1beta/openai
 #   (or a local Ollama at http://localhost:11434/v1 — no key required)
 requests>=2.31.0
+openai>=1.10.0
 
 # --- Data correlation (backend/correlator.py) ------------------------------ #
 pandas>=2.0.0
@@ -22,9 +23,11 @@ numpy>=1.24.0
 # --- Backend API (backend/main.py) ---------------------------------------- #
 fastapi>=0.110.0
 uvicorn[standard]>=0.27.0
+httpx>=0.27.0
 
 # --- Frontend dashboard (frontend/app.py) --------------------------------- #
 streamlit>=1.31.0
+altair>=5.0.0
 
 # --- Tests ---------------------------------------------------------------- #
 pytest>=7.4.0
