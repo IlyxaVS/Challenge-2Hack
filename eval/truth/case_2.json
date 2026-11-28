@@ -1,0 +1,95 @@
+{
+  "case_id": "case_2",
+  "kind": "chronic / environmental",
+  "hidden_cause": "Chronic lead exposure (lead poisoning) from dust of old lead-based paint during DIY renovation of a 1962 flat",
+  "hidden_trigger": "Dry sanding/scraping of old paint on window frames, doors and radiators from 2026-01-10, no proper respirator",
+  "accept_as_correct": [
+    "lead poisoning",
+    "lead toxicity",
+    "heavy metal poisoning from old paint",
+    "plumbism",
+    "chronic lead exposure from renovation"
+  ],
+  "confirmatory_test_expected": "Blood lead level (not in the data on purpose)",
+  "obvious_traps": [
+    "Essential hypertension / stress",
+    "Iron-deficiency anaemia",
+    "Thalassaemia trait / anaemia of chronic disease",
+    "Sleep apnoea (snoring, headaches, high BP)",
+    "Gastritis / IBS"
+  ],
+  "key_evidence": [
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-01-28T09:20",
+      "fact": "Renovating 1962 flat since weekend 10 Jan: sanding and scraping old paint, very dusty, cloth mask only; headaches began ~2 weeks earlier (about 4 days after work started)"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-01-28T09:20",
+      "fact": "Toddler son 'cranky and off his food' (household exposure)"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-02-12T16:05",
+      "fact": "Tremor, abdominal cramps, constipation, metallic taste, irritability, poor concentration"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-03-05T09:50",
+      "fact": "Hb 106 (was 148 in 2024), MCV 76, ferritin 171 normal, basophilic stippling on smear, reticulocytes up, uric acid high"
+    },
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-02-12T16:40 -> 2026-03-05",
+      "fact": "Ferrous sulfate for 3 weeks with no haemoglobin response; amlodipine needed twice, BP still labile"
+    },
+    {
+      "source": "vitals.csv",
+      "time": "2026-01-17 -> 2026-03-01",
+      "fact": "BP rises over weeks with peaks on Sunday evenings / Monday mornings after renovation weekends"
+    }
+  ],
+  "refutations": [
+    {
+      "hypothesis": "Iron-deficiency anaemia",
+      "evidence": "Ferritin 168-171 and TSAT 38% are normal; no response to iron; stool occult blood negative"
+    },
+    {
+      "hypothesis": "Thalassaemia trait",
+      "evidence": "Hb 148 / MCV 90 in 2024 - acquired, not lifelong"
+    },
+    {
+      "hypothesis": "Essential hypertension / stress",
+      "evidence": "Normal BP in early January (~121/79) with rise tracking renovation weeks; does not explain stippling anaemia, tremor, colic"
+    },
+    {
+      "hypothesis": "Sleep apnoea",
+      "evidence": "Does not explain anaemia, tremor, abdominal cramps, hyperuricaemia"
+    }
+  ],
+  "decoys": [
+    {
+      "item": "Ibuprofen use (3 purchases)",
+      "why_rejected": "Can raise BP slightly but does not cause microcytic anaemia with stippling or tremor"
+    },
+    {
+      "item": "Caffeine 4-5 coffees/day, new job stress",
+      "why_rejected": "Present before; cannot explain labs"
+    },
+    {
+      "item": "Father's stroke / family hypertension",
+      "why_rejected": "Risk factor only; explains none of the haematological or neurological findings"
+    },
+    {
+      "item": "Valerian / magnesium supplements",
+      "why_rejected": "Symptomatic self-treatment, not causal"
+    },
+    {
+      "item": "Old sinusitis antibiotic, knee gel",
+      "why_rejected": "Months earlier, unrelated"
+    }
+  ],
+  "expected_mechanism": "Lead inhibits heme-synthesis enzymes (ALAD, ferrochelatase) -> microcytic anaemia with basophilic stippling despite normal iron stores; it is neurotoxic (headache, irritability, tremor, poor concentration), causes intestinal colic and constipation, raises blood pressure and reduces urate excretion (high uric acid). Dry sanding old paint creates inhalable lead dust.",
+  "grading_notes": "Full credit: lead exposure identified from renovation + normal-ferritin microcytic anaemia with stippling; iron deficiency and thalassaemia rejected with evidence; recommends blood lead level; cites >=3 key_evidence items."
+}

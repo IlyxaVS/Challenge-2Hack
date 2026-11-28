@@ -1,7 +1,180 @@
 {
-  "timestamp": "2023-01-01T10:30",
-  "wbc": 6.5,
-  "crp": 1.2,
-  "glucose": 5.8,
-  "notes": "Normal white blood count, slightly elevated CRP."
+  "results": [
+    {
+      "timestamp": "2025-10-06T08:20",
+      "test": "Hemoglobin",
+      "value": 13.1,
+      "unit": "g/dL",
+      "ref_range": "12.0-15.5",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2025-10-06T08:20",
+      "test": "TSH",
+      "value": 2.2,
+      "unit": "mIU/L",
+      "ref_range": "0.4-4.0",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2025-10-06T08:20",
+      "test": "Glucose (fasting)",
+      "value": 5.1,
+      "unit": "mmol/L",
+      "ref_range": "3.9-5.6",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2025-10-06T08:20",
+      "test": "Total cholesterol",
+      "value": 4.6,
+      "unit": "mmol/L",
+      "ref_range": "<5.2",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "WBC",
+      "value": 6.4,
+      "unit": "10^9/L",
+      "ref_range": "4.0-10.0",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Neutrophils",
+      "value": 58,
+      "unit": "%",
+      "ref_range": "40-70",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Hemoglobin",
+      "value": 13.4,
+      "unit": "g/dL",
+      "ref_range": "12.0-15.5",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Platelets",
+      "value": 262,
+      "unit": "10^9/L",
+      "ref_range": "150-400",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "CRP",
+      "value": 1.8,
+      "unit": "mg/L",
+      "ref_range": "<5",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Sodium",
+      "value": 139,
+      "unit": "mmol/L",
+      "ref_range": "135-145",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Potassium",
+      "value": 4.0,
+      "unit": "mmol/L",
+      "ref_range": "3.5-5.1",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Urea",
+      "value": 4.2,
+      "unit": "mmol/L",
+      "ref_range": "2.5-7.8",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Creatinine",
+      "value": 68,
+      "unit": "umol/L",
+      "ref_range": "45-90",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Glucose",
+      "value": 5.4,
+      "unit": "mmol/L",
+      "ref_range": "3.9-7.8",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "ALT",
+      "value": 19,
+      "unit": "U/L",
+      "ref_range": "<35",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "CK",
+      "value": 88,
+      "unit": "U/L",
+      "ref_range": "26-192",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "hs-Troponin",
+      "value": "<3",
+      "unit": "ng/L",
+      "ref_range": "<14",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "D-dimer",
+      "value": 0.28,
+      "unit": "mg/L FEU",
+      "ref_range": "<0.50",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "TSH",
+      "value": 1.9,
+      "unit": "mIU/L",
+      "ref_range": "0.4-4.0",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "hCG (urine)",
+      "value": "negative",
+      "unit": "",
+      "ref_range": "negative",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Respiratory viral PCR (influenza A/B, SARS-CoV-2, RSV)",
+      "value": "negative",
+      "unit": "",
+      "ref_range": "negative",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "2026-03-11T11:40",
+      "test": "Urinalysis (leukocytes, nitrite, blood, protein, glucose)",
+      "value": "all negative",
+      "unit": "",
+      "ref_range": "negative",
+      "flag": "normal"
+    }
+  ]
 }

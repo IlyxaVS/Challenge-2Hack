@@ -1,1 +1,17 @@
-Patient complains of chronic headache, occasional tremor, and fluctuating blood pressure. Blood work shows marginal anemia. Environmental exposure suspected due to recent home renovation. No acute infection signs.
+=== 2026-01-28 09:20 | GP visit 1 (Dr. Horvath) ===
+M, 41. About 2 weeks of dull headaches (frontal, worse in the evening), feels irritable and "foggy", sleeping badly, constipated. Works as a project manager, new job since December, long hours, 4-5 coffees a day. Father had a stroke at 58 and has high blood pressure; patient bought a home BP cuff in December and checks "now and then". Wife says he snores. Mentions he bought an old flat (built 1962) and is renovating it with his brother on weekends: mostly sanding down old window frames, doors and radiators and scraping old layers of paint, "very dusty", cloth mask only, wears the same clothes home. Wife and 3-year-old son visit at weekends; wife says the boy has been cranky and off his food lately. Old running injury left knee.
+Exam: BP 148/94, HR 74, weight stable, chest clear, abdomen soft.
+Impression: stress-related headaches, raised BP, possible new hypertension vs white-coat effect; also consider sleep apnoea. Plan: home BP diary, cut caffeine, ibuprofen only when needed, review in 2 weeks.
+
+=== 2026-02-12 16:05 | GP visit 2 ===
+Headaches persist, now with fine hand tremor (notices it holding a coffee cup and typing), intermittent cramping abdominal pain, constipation, metallic taste in the mouth. Tired, slightly breathless on stairs. Home BP diary around 143/92 with evening peaks up to about 157/102, mostly Sundays and Mondays. Clinic BP 152/96.
+Exam: pale conjunctivae, mild fine postural tremor both hands, reflexes normal, no focal deficit, abdomen mildly tender diffusely without guarding.
+Impression: grade 1 hypertension, stress, possible gastritis; borderline anaemia on first count. Plan: bloods (FBC, ferritin, TSH, biochemistry, urine), start amlodipine 5 mg, omeprazole 20 mg, start ferrous sulfate empirically while ferritin pending.
+
+=== 2026-02-14 08:45 | GP note (lab follow-up) ===
+Ferritin 168, normal. Iron not clearly needed but patient already started tablets; will continue until review. Rest of tests unremarkable.
+
+=== 2026-03-05 10:30 | GP visit 3 ===
+Headaches, tremor, abdominal cramps, tiredness and poor concentration unchanged; "snappy with the family". Still renovating most weekends (kitchen and bathroom walls now). BP 146/92 on amlodipine 5 mg.
+Bloods today: Hb 106 g/L despite 3 weeks of iron, MCV 76, ferritin 171, smear shows microcytic hypochromic cells with stippling, reticulocytes slightly up, uric acid 478, B12/folate normal, stool occult blood negative. Hb was 148 in May 2024.
+Impression: unexplained microcytic anaemia, not iron-deficient. Thalassaemia trait vs anaemia of chronic disease. Hypertension not controlled. Plan: increase amlodipine to 10 mg, haematology referral, repeat bloods in 4 weeks, continue omeprazole.
