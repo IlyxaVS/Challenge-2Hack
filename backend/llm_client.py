@@ -46,6 +46,12 @@ _LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal")
 #: OpenAI model name. Order matters: the first variable found wins.
 _PROVIDER_DEFAULTS: Sequence[Tuple[Tuple[str, ...], str, str]] = (
     (("LLM_API_KEY",), "", ""),
+    # PERUN (TU Košice hackathon supercomputer) is OpenAI-compatible.
+    (
+        ("PERUN_API_KEY",),
+        "https://api.telit-hackathon2026.com/v1",
+        "deepseek-v4.1-flash",
+    ),
     (("OPENAI_API_KEY",), "https://api.openai.com/v1", "gpt-4o-mini"),
     (("GROQ_API_KEY",), "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
     (
@@ -96,6 +102,27 @@ def _env_bool(name: str, default: bool) -> bool:
     return str(raw).strip().lower() in {"1", "true", "yes", "on", "y"}
 
 
+#: Error text a provider returns when it does not implement ``response_format``.
+#: Matched case-insensitively against the HTTP error body so the client can
+#: transparently retry without the parameter instead of failing the run.
+_JSON_MODE_REJECTED = (
+    "response_format",
+    "json_object",
+    "json mode",
+    "unsupported parameter",
+    "unknown parameter",
+    "unrecognized request argument",
+    "not supported",
+    "does not support",
+)
+
+
+def _rejects_json_mode(error_text: str) -> bool:
+    """True when an error looks like ``response_format`` being unsupported."""
+    lowered = (error_text or "").lower()
+    return any(marker in lowered for marker in _JSON_MODE_REJECTED)
+
+
 #: Variables this module cares about, used to decide what a ``.env`` may fill in.
 _ENV_KEYS = (
     "LLM_BASE_URL",
@@ -110,6 +137,7 @@ _ENV_KEYS = (
     "OPENAI_BASE_URL",
     "OPENAI_API_KEY",
     "OPENAI_MODEL",
+    "PERUN_API_KEY",
     "GROQ_API_KEY",
     "TOGETHER_API_KEY",
     "DEEPSEEK_API_KEY",
@@ -140,6 +168,8 @@ def load_dotenv(path: Optional[Path] = None) -> Dict[str, str]:
         return applied
 
     for raw_line in text.splitlines():
+        # A leading space is tolerated: copy-pasted snippets often keep it, and a
+        # silently ignored credential line is a painful way to lose an hour.
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
@@ -150,8 +180,15 @@ def load_dotenv(path: Optional[Path] = None) -> Dict[str, str]:
         if not sep or not key or key not in _ENV_KEYS:
             continue
         value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in {'"', "'"}:
-            value = value[1:-1]
+        # Allow an inline comment after the value ("LLM_TIMEOUT=60  # seconds"),
+        # but never when the value is quoted, where '#' is part of the secret.
+        if value[:1] in {'"', "'"}:
+            quote = value[0]
+            end = value.find(quote, 1)
+            if end > 0:
+                value = value[1:end]
+        elif "#" in value:
+            value = value.split("#", 1)[0].strip()
         if os.environ.get(key, "").strip():
             continue  # A real environment variable takes precedence.
         os.environ[key] = value
@@ -189,6 +226,7 @@ class LLMConfig:
         base_url = (env.get("LLM_BASE_URL") or env.get("OPENAI_BASE_URL") or "").strip()
         api_key = (
             env.get("LLM_API_KEY")
+            or env.get("PERUN_API_KEY")
             or env.get("OPENAI_API_KEY")
             or env.get("GROQ_API_KEY")
             or env.get("TOGETHER_API_KEY")
@@ -338,12 +376,25 @@ class LLMClient:
 
         attempts = max(1, self.config.retries + 1)
         last_exc: Optional[Exception] = None
+        json_mode_disabled = False
         for attempt in range(1, attempts + 1):
             try:
                 self.calls += 1
                 raw = self._post(self.config.endpoint(), headers, body)
                 return self._extract_text(raw)
-            except LLMError:
+            except LLMError as exc:
+                # A provider that rejects response_format should still be usable;
+                # drop it and retry once before giving up on the endpoint.
+                if (
+                    want_json
+                    and not json_mode_disabled
+                    and _rejects_json_mode(str(exc))
+                ):
+                    json_mode_disabled = True
+                    payload.pop("response_format", None)
+                    body = json.dumps(payload).encode("utf-8")
+                    self.last_error = "response_format unsupported; retrying without it"
+                    continue
                 raise
             except Exception as exc:  # noqa: BLE001 - transport errors are open-ended
                 last_exc = exc
@@ -418,6 +469,13 @@ class LLMClient:
                         joined = "".join(parts).strip()
                         if joined:
                             return joined
+                    # Reasoning models may spend the whole budget thinking and
+                    # leave `content` empty, putting the text in a sibling field.
+                    # Returning it beats discarding an otherwise valid answer.
+                    for key in ("reasoning_content", "reasoning"):
+                        reasoning = message.get(key)
+                        if isinstance(reasoning, str) and reasoning.strip():
+                            return reasoning
                 text = first.get("text")
                 if isinstance(text, str) and text.strip():
                     return text

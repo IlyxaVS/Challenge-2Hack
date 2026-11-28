@@ -40,7 +40,12 @@ from backend.contract import (
     validate_response,
 )
 from backend.features import canonical_lab_name, extract_features
-from backend.llm_client import LLMConfig, load_dotenv
+from backend.llm_client import (
+    LLMClient,
+    LLMConfig,
+    _rejects_json_mode,
+    load_dotenv,
+)
 from backend.medical_kb import (
     FALSE_LEAD_TEMPLATES,
     ROOT_CAUSE_TEMPLATES,
@@ -379,6 +384,54 @@ def test_dotenv_fills_gaps_but_never_overrides_the_shell(tmp_path: Path) -> None
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def test_a_perun_key_infers_the_hackathon_endpoint() -> None:
+    config = LLMConfig.from_env({"PERUN_API_KEY": "sk-test"})
+    assert config.is_configured
+    assert "telit-hackathon2026" in config.base_url
+    assert config.model  # a served model, whatever the catalog default is
+
+
+def test_dotenv_tolerates_indent_and_inline_comments(tmp_path: Path) -> None:
+    """Copy-pasted lines keep a leading space and a trailing '# comment'."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        " LLM_TIMEOUT=60          # seconds per request\n"
+        "LLM_MAX_TOKENS=2000   # tokens\n"
+        "LLM_HEADERS=\"Key: Value\"   # quoted, may contain anything\n",
+        encoding="utf-8",
+    )
+    saved = {k: os.environ.pop(k, None) for k in ("LLM_TIMEOUT", "LLM_MAX_TOKENS", "LLM_HEADERS")}
+    try:
+        applied = load_dotenv(env_file)
+        assert applied["LLM_TIMEOUT"] == "60"
+        assert applied["LLM_MAX_TOKENS"] == "2000"
+        assert applied["LLM_HEADERS"] == "Key: Value"
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def test_json_mode_is_dropped_when_a_provider_rejects_it() -> None:
+    """Perun does not advertise response_format; the run must not die on it."""
+    assert _rejects_json_mode(
+        'HTTP 400: {"error":{"message":"Unsupported parameter: response_format"}}'
+    )
+    assert not _rejects_json_mode("HTTP 401: invalid api key")
+
+
+def test_reasoning_content_is_read_when_content_is_empty() -> None:
+    """Reasoning models can spend the budget thinking and leave content empty."""
+    raw = {
+        "choices": [
+            {"message": {"content": "", "reasoning_content": '{"ok": true}'}}
+        ]
+    }
+    assert LLMClient._extract_text(raw) == '{"ok": true}'
 
 
 def test_a_case_missing_its_trigger_prescription_still_reasons(tmp_path: Path) -> None:
