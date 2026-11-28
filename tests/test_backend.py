@@ -1,0 +1,252 @@
+import asyncio
+import json
+
+import httpx
+
+from backend import main
+from backend.correlator import load_case
+
+
+def request(method: str, path: str) -> httpx.Response:
+    async def send_request() -> httpx.Response:
+        transport = httpx.ASGITransport(app=main.app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://testserver",
+        ) as client:
+            return await client.request(method, path)
+
+    return asyncio.run(send_request())
+
+
+def _write_case(case_dir, vitals: str, labs: str | None = None, notes: str | None = None):
+    case_dir.mkdir(parents=True, exist_ok=True)
+    (case_dir / "vitals.csv").write_text(vitals, encoding="utf-8")
+    if labs is not None:
+        (case_dir / "lab_results.json").write_text(labs, encoding="utf-8")
+    if notes is not None:
+        (case_dir / "doctor_notes.txt").write_text(notes, encoding="utf-8")
+    return case_dir
+
+
+def test_list_cases_reports_available_and_missing_sources():
+    response = request("GET", "/cases")
+
+    assert response.status_code == 200
+    cases = {case["case_id"]: case for case in response.json()}
+    assert {"case_01", "case_1", "case_2", "case_3"} <= set(cases)
+    assert cases["case_01"]["missing_sources"] == []
+    assert cases["case_01"]["available_sources"] == [
+        "vitals.csv",
+        "lab_results.json",
+        "pharmacy_prescriptions.csv",
+        "doctor_notes.txt",
+    ]
+
+
+def test_timeline_orders_events_and_preserves_source_provenance():
+    response = request("GET", "/cases/case_01/timeline")
+
+    assert response.status_code == 200
+    events = response.json()["events"]
+    assert events[0]["occurred_at"] == "Day 1, 08:00"
+    assert events[-1]["occurred_at"] == "Day 3, 11:15"
+    assert any(
+        event["source_file"] == "pharmacy_prescriptions.csv"
+        and event["occurred_at"] == "Day 1, 14:00"
+        for event in events
+    )
+
+
+def test_abnormal_value_is_flagged_with_direction_and_severity(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_abnormal",
+        "occurred_at,heart_rate_bpm,temperature_c\n"
+        '"Day 1, 08:00",152,39.8\n',
+    )
+
+    timeline = load_case(case_dir, "case_abnormal")
+    readings = {reading.metric: reading for reading in timeline.measurements}
+
+    assert readings["heart_rate"].status == "high"
+    assert readings["heart_rate"].severity == "severe"
+    assert readings["heart_rate"].is_abnormal
+    assert readings["temperature"].status == "high"
+    assert readings["temperature"].is_abnormal
+    assert len(timeline.anomalies) == 2
+
+
+def test_low_deviation_is_flagged_with_low_direction(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_low",
+        "occurred_at,oxygen_saturation_pct,heart_rate_bpm\n"
+        '"Day 1, 08:00",82,54\n',
+    )
+
+    timeline = load_case(case_dir, "case_low")
+    readings = {reading.metric: reading for reading in timeline.measurements}
+
+    assert readings["oxygen_saturation"].status == "low"
+    assert readings["heart_rate"].status == "low"
+    assert all("below the reference range" in item.summary for item in timeline.anomalies)
+
+
+def test_values_inside_the_reference_range_are_not_flagged(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_normal",
+        "occurred_at,heart_rate_bpm,temperature_c\n"
+        '"Day 1, 08:00",72,36.6\n',
+    )
+
+    timeline = load_case(case_dir, "case_normal")
+
+    assert timeline.anomalies == []
+    assert {reading.status for reading in timeline.measurements} == {"normal"}
+
+
+def test_missing_and_blank_values_are_tolerated(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_sparse_values",
+        "occurred_at,heart_rate_bpm,temperature_c\n"
+        '"Day 1, 08:00",,\n'
+        '"Day 1, 09:00",81,\n',
+    )
+
+    timeline = load_case(case_dir, "case_sparse_values")
+
+    # Only the populated heart-rate reading becomes a measurement.
+    assert [reading.metric for reading in timeline.measurements] == ["heart_rate"]
+    assert timeline.measurements[0].value == 81
+
+
+def test_diagnose_uses_file_evidence_and_cites_source_and_time():
+    response = request("POST", "/diagnose/case_01")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["patient_id"] == "CASE_01"
+    assert result["root_cause"] is not None
+    assert result["false_leads"]
+    assert all(
+        lead["refutation_reason"] for lead in result["false_leads"]
+    )
+    assert any(
+        "[pharmacy_prescriptions.csv, Day 1, 14:00]" in item
+        for item in result["evidence_chain"]
+    )
+    assert any(
+        "vitals.csv" in item and "Day 2, 09:30" in item
+        for item in result["evidence_chain"]
+    )
+
+
+def test_diagnose_differs_between_cases():
+    atropine = request("POST", "/diagnose/case_01").json()
+    lead = request("POST", "/diagnose/case_2").json()
+    statin = request("POST", "/diagnose/case_3").json()
+
+    diagnoses = {
+        atropine["root_cause"]["diagnosis"],
+        lead["root_cause"]["diagnosis"],
+        statin["root_cause"]["diagnosis"],
+    }
+    assert len(diagnoses) == 3
+    assert "lead" in lead["root_cause"]["diagnosis"].lower()
+    assert "statin" in statin["root_cause"]["diagnosis"].lower()
+
+
+def test_supplement_noise_is_filtered_from_the_evidence_chain():
+    timeline = request("GET", "/cases/case_3/timeline").json()
+
+    noise = timeline["filtered_noise"]
+    assert any("vitamin" in item["summary"].lower() for item in noise)
+    assert not any(
+        "vitamin" in item for item in
+        request("POST", "/diagnose/case_3").json()["evidence_chain"]
+    )
+
+
+def test_unknown_or_path_like_case_id_returns_404():
+    assert request("POST", "/diagnose/not-a-case").status_code == 404
+    assert request("GET", "/cases/case_..%5Coutside/timeline").status_code == 404
+
+
+def test_missing_case_sources_are_reported(monkeypatch, tmp_path):
+    _write_case(
+        tmp_path / "case_sparse",
+        'occurred_at,heart_rate_bpm\n"Day 1, 08:00",72\n',
+    )
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+
+    response = request("GET", "/cases/case_sparse/timeline")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert "lab_results.json" in result["missing_sources"]
+    assert any("lab_results.json is missing" in warning for warning in result["warnings"])
+
+
+def test_missing_and_invalid_timestamps_are_preserved_and_reported(tmp_path):
+    case_dir = _write_case(
+        tmp_path / "case_times",
+        "occurred_at,heart_rate_bpm\n"
+        '"Day 2, 08:00",80\n'
+        '"Day 1, 08:00",70\n'
+        "not-a-time,90\n"
+        ",100\n",
+    )
+
+    timeline = main.load_case(case_dir, "case_times")
+
+    assert [event.occurred_at for event in timeline.events] == [
+        "Day 1, 08:00",
+        "Day 2, 08:00",
+        "not-a-time",
+        None,
+    ]
+    assert any("2 event(s)" in warning for warning in timeline.warnings)
+
+
+def test_both_case_schemas_are_supported(tmp_path):
+    relative = load_case(main.DATA_DIR / "case_01", "case_01")
+    absolute = load_case(main.DATA_DIR / "case_1", "case_1")
+
+    assert relative.anomalies and absolute.anomalies
+    assert relative.events[0].occurred_at.startswith("Day ")
+    assert absolute.events[0].occurred_at[:2] == "20"
+
+
+def test_diagnose_matches_the_shared_json_contract():
+    contract_path = main.DATA_DIR.parent / "mock_response.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    produced = request("POST", "/diagnose/case_01").json()
+
+    assert set(produced) == set(contract)
+    assert set(produced["root_cause"]) == set(contract["root_cause"])
+    assert set(produced["false_leads"][0]) == set(contract["false_leads"][0])
+    assert isinstance(produced["evidence_chain"][0], str)
+
+
+def test_llm_reasoner_seam_receives_the_correlated_payload(monkeypatch):
+    received = {}
+
+    def fake_run_reasoning(payload):
+        received.update(payload)
+        return {
+            "patient_id": "STUB",
+            "patient_summary": "stub",
+            "false_leads": [],
+            "root_cause": None,
+            "evidence_chain": [],
+        }
+
+    monkeypatch.setattr("backend.reasoning.run_reasoning", fake_run_reasoning)
+    monkeypatch.setenv(main.REASONER_ENV_VAR, "llm")
+
+    result = request("POST", "/diagnose/case_01")
+
+    assert result.status_code == 200
+    assert result.json()["patient_id"] == "STUB"
+    assert received["_case_id"] == "case_01"
+    assert received["anomalies"]
+    assert received["events"][0]["source_file"]

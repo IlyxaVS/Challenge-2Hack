@@ -1,0 +1,3 @@
+Day 1, 08:10 | Synthetic case note: patient reports blurred vision; no acute distress documented.
+Day 2, 09:45 | Synthetic case note: patient reports dry mouth and palpitations; clinician records onset earlier this morning.
+Day 3, 11:15 | Synthetic case note: dry skin and enlarged pupils documented; synthetic training scenario only.

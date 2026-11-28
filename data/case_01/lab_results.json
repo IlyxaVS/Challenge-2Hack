@@ -1,0 +1,14 @@
+[
+  {
+    "occurred_at": "Day 2, 10:15",
+    "test": "white_blood_cell_count",
+    "value": 7.1,
+    "unit": "10^9/L"
+  },
+  {
+    "occurred_at": "Day 2, 10:15",
+    "test": "c_reactive_protein",
+    "value": 2.4,
+    "unit": "mg/L"
+  }
+]
