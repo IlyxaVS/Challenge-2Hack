@@ -226,7 +226,7 @@ a small symbolic scorer kept for comparison and for environments where the LLM
 extras are unavailable. It is not the default.
 
 ```bash
-python -m pytest -q          # 88 tests: correlation + reasoning together
+python -m pytest -q          # 93 tests: correlation + reasoning + dashboard
 ```
 
 ## 🖥️ Dashboard (`frontend/app.py`)
