@@ -145,7 +145,7 @@ def chartable_series(frame: pd.DataFrame) -> list[str]:
 
 
 def vitals_chart(frame: pd.DataFrame, prescriptions: pd.DataFrame | None = None) -> alt.Chart | None:
-    """A single multi-series line chart, or ``None`` if nothing can be plotted.
+    """A stacked chart with an independent scale for each recorded vital.
 
     ``prescriptions`` add dashed rules marking when a medication was purchased,
     which is what makes a drug-triggered case readable at a glance.
@@ -154,47 +154,50 @@ def vitals_chart(frame: pd.DataFrame, prescriptions: pd.DataFrame | None = None)
     if not present:
         return None
 
-    melted = frame.melt(
-        id_vars=["time"],
-        value_vars=present,
-        var_name="series",
-        value_name="value",
-    ).dropna(subset=["value"])
-
     temporal = pd.api.types.is_datetime64_any_dtype(frame["time"])
-    # ``time`` is either a real datetime or the case's own label (``Day 2, 09:30``).
     if temporal:
-        x_encoding = alt.X("time:T", title="Time")
-        tooltip = ["time:T", "series:N", "value:Q"]
+        x_encoding = alt.X(
+            "time:T",
+            title="Time",
+            axis=alt.Axis(labelAngle=0, labelOverlap="greedy"),
+        )
     else:
         ordered = list(dict.fromkeys(frame["time"]))
-        x_encoding = alt.X("time:N", title="Time", sort=ordered)
-        tooltip = ["time:N", "series:N", "value:Q"]
-
-    lines = (
-        alt.Chart(melted)
-        .mark_line(point=True)
-        .encode(
-            x=x_encoding,
-            y=alt.Y("value:Q", title="Value"),
-            color=alt.Color(
-                "series:N",
-                title="Series",
-                scale=alt.Scale(
-                    domain=[SERIES_STYLE[name][0] for name in present],
-                    range=[SERIES_STYLE[name][1] for name in present],
-                ),
-            ),
-            tooltip=tooltip,
+        x_encoding = alt.X(
+            "time:N",
+            title="Time",
+            sort=ordered,
+            axis=alt.Axis(labelAngle=0, labelOverlap="greedy"),
         )
-    )
 
-    markers = _prescription_rules(frame, prescriptions) if temporal else None
-    chart = lines if markers is None else alt.layer(lines, markers)
-    return chart.interactive()
+    charts = []
+    for name in present:
+        label, color = SERIES_STYLE[name]
+        series_frame = frame.loc[frame[name].notna(), ["time", name]].rename(
+            columns={name: "value"}
+        )
+        tooltip = ["time:T", "value:Q"] if temporal else ["time:N", "value:Q"]
+        lines = (
+            alt.Chart(series_frame)
+            .mark_line(point=True, color=color)
+            .encode(
+                x=x_encoding,
+                y=alt.Y("value:Q", title=None),
+                tooltip=tooltip,
+            )
+            .properties(height=90)
+        )
+        markers = _prescription_rules(frame, prescriptions) if temporal else None
+        series_chart = alt.layer(lines, markers) if markers is not None else lines
+        charts.append(series_chart.properties(title=alt.Title(text=label, anchor="start")))
+
+    return alt.vconcat(*charts, spacing=12).resolve_scale(y="independent")
 
 
-def _prescription_rules(frame: pd.DataFrame, prescriptions: pd.DataFrame | None) -> alt.Chart | None:
+def _prescription_rules(
+    frame: pd.DataFrame,
+    prescriptions: pd.DataFrame | None,
+) -> alt.Chart | None:
     """Dashed rules for medication purchases near the observed window."""
     if prescriptions is None or prescriptions.empty:
         return None

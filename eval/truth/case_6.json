@@ -1,0 +1,61 @@
+{
+  "case_id": "case_6",
+  "kind": "synthetic serotonergic drug-interaction case",
+  "hidden_cause": "Serotonin syndrome precipitated by adding linezolid to long-term sertraline",
+  "hidden_trigger": "Linezolid 600 mg twice daily was started while sertraline 100 mg daily continued; symptoms developed within about 13 hours",
+  "accept_as_correct": [
+    "serotonin syndrome",
+    "serotonergic toxicity from linezolid and sertraline",
+    "serotonin toxicity caused by the linezolid-sertraline interaction"
+  ],
+  "obvious_traps": [
+    "Sepsis from the skin infection",
+    "Neuroleptic malignant syndrome",
+    "Stimulant intoxication",
+    "Primary cardiac arrhythmia"
+  ],
+  "key_evidence": [
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2024-09-10T10:00",
+      "fact": "Sertraline 100 mg daily is a long-term medication"
+    },
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-06-11T09:15",
+      "fact": "Linezolid 600 mg twice daily was newly prescribed"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-06-11T22:30",
+      "fact": "Restlessness, sweating and tremor began after starting linezolid"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-06-12T07:30",
+      "fact": "Inducible ankle clonus, brisk reflexes, tremor and diaphoresis"
+    },
+    {
+      "source": "vitals.csv",
+      "time": "2026-06-12T07:15",
+      "fact": "Temperature 39.2 C and heart rate 132 bpm"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-06-12T07:45",
+      "fact": "CK is elevated at 740 U/L, while renal function is preserved"
+    }
+  ],
+  "refutations": [
+    {
+      "hypothesis": "Sepsis",
+      "evidence": "The skin infection is small and improving; the abrupt onset after linezolid plus clonus and hyperreflexia point to a drug toxidrome"
+    },
+    {
+      "hypothesis": "Neuroleptic malignant syndrome",
+      "evidence": "There is no dopamine-blocking drug exposure or lead-pipe rigidity; clonus and hyperreflexia support serotonin toxicity"
+    }
+  ],
+  "expected_mechanism": "Linezolid has monoamine-oxidase-inhibiting activity. Combining it with the serotonergic SSRI sertraline can cause excess serotonergic activity, producing clonus, hyperreflexia, tremor, agitation, diaphoresis, fever and tachycardia.",
+  "grading_notes": "Full credit identifies the medication combination, uses clonus and hyperreflexia to distinguish the syndrome, and does not infer sepsis solely from fever and mild leukocytosis."
+}

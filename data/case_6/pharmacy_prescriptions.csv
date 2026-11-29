@@ -1,0 +1,3 @@
+timestamp,drug,dose,route,prescriber,source,action,note
+2024-09-10T10:00,Sertraline 100 mg,100 mg daily,oral,Family doctor,Regular pharmacy,repeat prescription,Long-term treatment
+2026-06-11T09:15,Linezolid 600 mg,600 mg twice daily,oral,Urgent-care clinician,Walk-in pharmacy,prescribed,For a skin infection

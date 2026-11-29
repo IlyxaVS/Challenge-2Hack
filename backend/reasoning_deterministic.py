@@ -443,14 +443,19 @@ def _evidence_entries(
     keyed: list[tuple[tuple[int, float], int, str]] = []
     order = 0
 
-    keyed.append((_parse_time(trigger.occurred_at.strip()) if trigger.occurred_at else (3, 0.0), order,
+    # Use a safe parser: if the timestamp string cannot be parsed, fall back to a
+    # high dummy time (day 3) so that such entries are sorted after any real
+    # timestamps. ``_parse_time`` returns ``None`` on failure, which previously
+    # caused a ``TypeError`` during sorting because the code assumed a tuple.
+    safe_time = lambda ts: _parse_time(ts) or (3, 0.0)
+    keyed.append((safe_time(trigger.occurred_at.strip()) if trigger.occurred_at else (3, 0.0), order,
                   f"{trigger.summary} {_citation(trigger)}"))
     order += 1
 
     for anomaly in anomalies[:3]:
         keyed.append(
             (
-                _parse_time(anomaly.occurred_at.strip()) if anomaly.occurred_at else (3, 0.0),
+                safe_time(anomaly.occurred_at.strip()) if anomaly.occurred_at else (3, 0.0),
                 order,
                 f"{anomaly.summary} {_citation_of(anomaly)}",
             )
@@ -460,7 +465,7 @@ def _evidence_entries(
     for note in notes:
         keyed.append(
             (
-                _parse_time(note.occurred_at.strip()) if note.occurred_at else (3, 0.0),
+                safe_time(note.occurred_at.strip()) if note.occurred_at else (3, 0.0),
                 order,
                 f"{note.summary} {_citation(note)}",
             )

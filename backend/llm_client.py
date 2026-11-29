@@ -34,11 +34,17 @@ __all__ = [
     "LLMError",
     "LLMClient",
     "ChatMessage",
+    "PERUN_CHAT_MODELS",
     "get_client",
 ]
 
 #: Model names that indicate a local server which needs no API key.
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "host.docker.internal")
+PERUN_CHAT_MODELS = (
+    "deepseek-v4.1-flash",
+    "glm-5.3-flash",
+    "gpt-oss-120b",
+)
 
 #: Provider defaults keyed by the environment variable carrying its token. Lets a
 #: bare ``GROQ_API_KEY`` work without also spelling out the endpoint and model,
@@ -416,7 +422,20 @@ class LLMClient:
                 "Reply with OK.",
                 max_tokens=8,
             )
-            return {"ok": True, "reply": text.strip()[:40], "config": self.config.safe_dict()}
+            reply = text.strip()
+            reply_matches_expected = reply.casefold().strip(".! \r\n") == "ok"
+            report = {
+                "ok": True,
+                "reply": reply[:40],
+                "reply_matches_expected": reply_matches_expected,
+                "config": self.config.safe_dict(),
+            }
+            if not reply_matches_expected:
+                report["warning"] = (
+                    "endpoint responded, but the model did not follow the one-word "
+                    "health-check prompt"
+                )
+            return report
         except LLMError as exc:
             return {"ok": False, "reason": str(exc), "config": self.config.safe_dict()}
 

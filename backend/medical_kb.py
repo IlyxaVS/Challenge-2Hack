@@ -286,23 +286,96 @@ ROOT_CAUSE_TEMPLATES: Tuple[HypothesisTemplate, ...] = (
         min_support=6.0,
     ),
     HypothesisTemplate(
+        key="carbon_monoxide_poisoning",
+        diagnosis="Carbon monoxide poisoning from a faulty fuel-burning appliance",
+        mechanism=(
+            "Carbon monoxide forms carboxyhaemoglobin and impairs oxygen delivery. "
+            "Headache, dizziness and confusion can occur despite a reassuring standard "
+            "pulse-oximeter reading."
+        ),
+        support={
+            "high_carboxyhemoglobin": 10.0,
+            "symptom_carbon_monoxide_exposure": 3.0,
+            "symptom_household_cluster": 3.0,
+            "symptom_headache": 2.0,
+            "symptom_dizziness": 2.0,
+            "symptom_confusion": 2.0,
+            "symptom_nausea": 1.5,
+        },
+        refute={
+            "normal_carboxyhemoglobin": 6.0,
+            "high_wbc": 1.0,
+        },
+        triggers=("high_carboxyhemoglobin", "symptom_carbon_monoxide_exposure"),
+        trigger_prefix="Carbon monoxide exposure",
+        min_support=7.0,
+    ),
+    HypothesisTemplate(
+        key="lithium_toxicity",
+        diagnosis=(
+            "Acute-on-chronic lithium toxicity precipitated by reduced renal clearance"
+        ),
+        mechanism=(
+            "Lithium is cleared by the kidneys. Volume depletion and NSAID exposure can "
+            "reduce its clearance, leading to a high serum level with tremor, ataxia, "
+            "gastrointestinal symptoms and confusion."
+        ),
+        support={
+            "high_lithium": 10.0,
+            "drug_interaction_lithium_nsaid": 4.0,
+            "med_lithium": 2.0,
+            "high_creatinine": 2.0,
+            "low_egfr": 2.0,
+            "symptom_tremor": 3.0,
+            "symptom_ataxia": 3.0,
+            "symptom_nausea": 2.0,
+            "symptom_confusion": 2.0,
+            "symptom_dehydration_signs": 2.0,
+            "symptom_diarrhea": 1.0,
+        },
+        refute={"normal_lithium": 6.0},
+        triggers=(
+            "drug_interaction_lithium_nsaid",
+            "high_lithium",
+            "med_lithium",
+        ),
+        trigger_prefix="Lithium and NSAID exposure",
+        min_support=7.0,
+    ),
+    HypothesisTemplate(
         key="serotonin_syndrome",
         diagnosis="Serotonergic toxicity (serotonin syndrome)",
         mechanism=(
-            "Combined serotonergic agents cause neuromuscular hyperactivity, autonomic "
-            "instability and altered mental status."
+            "Serotonergic medicines can cause neuromuscular hyperactivity, autonomic "
+            "instability and altered mental status; linezolid can precipitate toxicity "
+            "when combined with an SSRI."
         ),
         support={
-            "symptom_agitation": 2.5,
-            "symptom_tremor": 3.5,
-            "symptom_confusion": 2.0,
-            "symptom_diaphoresis": 2.5,
+            "drug_interaction_serotonergic": 5.0,
+            "med_ssri": 1.5,
+            "med_linezolid": 1.5,
+            "symptom_clonus": 4.0,
+            "symptom_hyperreflexia": 3.0,
+            "symptom_agitation": 2.0,
+            "symptom_tremor": 2.5,
+            "symptom_confusion": 1.5,
+            "symptom_diaphoresis": 2.0,
+            "symptom_diarrhea": 1.0,
+            "high_fever": 2.0,
+            "tachycardia": 1.5,
+            "high_ck": 1.5,
             "med_opioid": 2.0,
         },
-        refute={"symptom_mydriasis": 0.5},
-        triggers=("med_opioid",),
-        trigger_prefix="Serotonergic medication",
-        min_support=7.0,
+        refute={"symptom_muscle_rigidity": 2.0},
+        triggers=(
+            "drug_interaction_serotonergic",
+            "symptom_clonus",
+            "med_linezolid",
+            "med_ssri",
+            "med_opioid",
+        ),
+        trigger_prefix="Serotonergic medication interaction",
+        min_support=8.0,
     ),
     HypothesisTemplate(
         key="opioid_toxicity",

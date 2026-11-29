@@ -1,0 +1,36 @@
+{
+  "collected_at": "2026-06-12T07:45",
+  "blood": {
+    "WBC": {
+      "value": 12.4,
+      "unit": "x10^9/L",
+      "reference": "4.0-11.0",
+      "flag": "high"
+    },
+    "CRP": {
+      "value": 8.0,
+      "unit": "mg/L",
+      "reference": "0-10",
+      "flag": "normal"
+    },
+    "CK total": {
+      "value": 740,
+      "unit": "U/L",
+      "reference": "30-200",
+      "flag": "high"
+    },
+    "Creatinine": {
+      "value": 78,
+      "unit": "umol/L",
+      "reference": "45-90",
+      "flag": "normal"
+    },
+    "Lactate": {
+      "value": 2.3,
+      "unit": "mmol/L",
+      "reference": "0.5-2.0",
+      "flag": "high"
+    }
+  },
+  "urine": {}
+}

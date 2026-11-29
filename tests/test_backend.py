@@ -34,7 +34,9 @@ def test_list_cases_reports_available_and_missing_sources():
 
     assert response.status_code == 200
     cases = {case["case_id"]: case for case in response.json()}
-    assert {"case_01", "case_1", "case_2", "case_3"} <= set(cases)
+    assert {
+        "case_01", "case_1", "case_2", "case_3", "case_4", "case_5", "case_6"
+    } <= set(cases)
     assert cases["case_01"]["missing_sources"] == []
     assert cases["case_01"]["available_sources"] == [
         "vitals.csv",
@@ -144,16 +146,25 @@ def test_diagnose_differs_between_cases():
     atropine = request("POST", "/diagnose/case_1").json()
     lead = request("POST", "/diagnose/case_2").json()
     statin = request("POST", "/diagnose/case_3").json()
+    carbon_monoxide = request("POST", "/diagnose/case_4").json()
+    lithium = request("POST", "/diagnose/case_5").json()
+    serotonin = request("POST", "/diagnose/case_6").json()
 
     diagnoses = {
         atropine["root_cause"]["diagnosis"],
         lead["root_cause"]["diagnosis"],
         statin["root_cause"]["diagnosis"],
+        carbon_monoxide["root_cause"]["diagnosis"],
+        lithium["root_cause"]["diagnosis"],
+        serotonin["root_cause"]["diagnosis"],
     }
-    assert len(diagnoses) == 3
+    assert len(diagnoses) == 6
     assert "anticholinergic" in atropine["root_cause"]["diagnosis"].lower()
     assert "lead" in lead["root_cause"]["diagnosis"].lower()
     assert "statin" in statin["root_cause"]["diagnosis"].lower()
+    assert "carbon monoxide" in carbon_monoxide["root_cause"]["diagnosis"].lower()
+    assert "lithium" in lithium["root_cause"]["diagnosis"].lower()
+    assert "serotonin" in serotonin["root_cause"]["diagnosis"].lower()
 
 
 def test_supplement_noise_is_filtered_from_the_evidence_chain():
@@ -222,24 +233,146 @@ def test_diagnose_matches_the_shared_json_contract():
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     produced = request("POST", "/diagnose/case_01").json()
 
-    assert set(produced) == set(contract)
+    assert set(contract) <= set(produced)
     assert set(produced["root_cause"]) == set(contract["root_cause"])
     assert set(produced["false_leads"][0]) == set(contract["false_leads"][0])
     assert isinstance(produced["evidence_chain"][0], str)
+    assert produced["mode"] in {"llm", "offline"}
+    assert produced["model"]
+    assert produced["selected_model"]
+    assert produced["duration_ms"] >= 0
+    assert isinstance(produced["stages"], list)
+    assert isinstance(produced["warnings"], list)
+
+
+def test_model_catalog_lists_only_perun_chat_models(monkeypatch):
+    from backend.llm_client import LLMConfig, PERUN_CHAT_MODELS
+
+    config = LLMConfig(
+        base_url="https://api.telit-hackathon2026.com/v1",
+        api_key="sk-test",
+        model="gpt-oss-120b",
+    )
+    monkeypatch.setattr(
+        main.LLMConfig,
+        "from_env",
+        lambda cls=None, environ=None: config,
+    )
+    monkeypatch.setenv(main.REASONER_ENV_VAR, "team")
+
+    response = request("GET", "/reasoning/models")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "configured": True,
+        "default_model": "gpt-oss-120b",
+        "models": list(PERUN_CHAT_MODELS),
+        "offline_available": True,
+    }
+
+
+def test_model_selection_rejects_embedding_models(monkeypatch):
+    from backend.llm_client import LLMConfig
+
+    config = LLMConfig(
+        base_url="https://api.telit-hackathon2026.com/v1",
+        api_key="sk-test",
+        model="gpt-oss-120b",
+    )
+    monkeypatch.setattr(
+        main.LLMConfig,
+        "from_env",
+        lambda cls=None, environ=None: config,
+    )
+    monkeypatch.setenv(main.REASONER_ENV_VAR, "team")
+
+    response = request("POST", "/diagnose/case_1?model=bge-m3")
+
+    assert response.status_code == 400
+    assert "deepseek-v4.1-flash" in response.json()["detail"]
+
+
+def test_selected_model_is_passed_to_reasoning_without_changing_provider_config(
+    monkeypatch,
+):
+    from backend.llm_client import LLMConfig
+    import backend.reasoning as reasoning
+
+    config = LLMConfig(
+        base_url="https://api.telit-hackathon2026.com/v1",
+        api_key="sk-test",
+        model="gpt-oss-120b",
+    )
+    monkeypatch.setattr(
+        main.LLMConfig,
+        "from_env",
+        lambda cls=None, environ=None: config,
+    )
+    monkeypatch.setenv(main.REASONER_ENV_VAR, "team")
+    received = {}
+
+    def fake_run_reasoning(payload, *, model=None, include_metadata=False):
+        received["model"] = model
+        received["include_metadata"] = include_metadata
+        return {
+            "patient_id": "CASE_1",
+            "patient_summary": "stub",
+            "false_leads": [],
+            "root_cause": None,
+            "evidence_chain": [],
+            "mode": "llm",
+            "model": model,
+            "duration_ms": 1,
+            "stages": [],
+            "warnings": [],
+        }
+
+    monkeypatch.setattr(reasoning, "run_reasoning", fake_run_reasoning)
+
+    response = request("POST", "/diagnose/case_1?model=glm-5.3-flash")
+
+    assert response.status_code == 200
+    assert received == {"model": "glm-5.3-flash", "include_metadata": True}
+    assert response.json()["selected_model"] == "glm-5.3-flash"
+    assert config.model == "gpt-oss-120b"
+
+
+def test_offline_model_selection_is_reported_in_response(monkeypatch):
+    monkeypatch.setenv(main.REASONER_ENV_VAR, "team")
+
+    response = request("POST", "/diagnose/case_1?model=offline")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["mode"] == "offline"
+    assert result["selected_model"] == "offline"
+    assert all(stage["source"] == "offline" for stage in result["stages"])
 
 
 def test_reasoner_seam_receives_the_correlated_payload(monkeypatch):
     received = {}
 
-    def fake_run_reasoning(payload):
+    def fake_run_reasoning(payload, *, model=None, include_metadata=False):
         received.update(payload)
-        return {
+        result = {
             "patient_id": "STUB",
             "patient_summary": "stub",
             "false_leads": [],
             "root_cause": None,
             "evidence_chain": [],
         }
+        if include_metadata:
+            result.update(
+                {
+                    "mode": "offline",
+                    "model": "offline-heuristic",
+                    "selected_model": "offline",
+                    "duration_ms": 0,
+                    "stages": [],
+                    "warnings": [],
+                }
+            )
+        return result
 
     monkeypatch.setattr("backend.reasoning.run_reasoning", fake_run_reasoning)
     monkeypatch.setenv(main.REASONER_ENV_VAR, "llm")
@@ -308,7 +441,7 @@ def test_measurements_of_a_noise_record_never_reach_the_anomalies(tmp_path):
 
 
 def test_every_conclusion_cites_a_source_file_and_time():
-    """The pitch grading rewards an evidence chain with [file, time] on every claim."""
+    """The legacy deterministic mode cites its three supported curated cases."""
     for case_id in ("case_01", "case_1", "case_2", "case_3"):
         timeline = load_case(main.DATA_DIR / case_id, case_id)
         from backend.reasoning_deterministic import run_reasoning
@@ -330,14 +463,18 @@ def test_no_known_case_produces_the_same_diagnosis_as_another():
         case_id: run_reasoning(load_case(main.DATA_DIR / case_id, case_id))[
             "root_cause"
         ]["diagnosis"]
-        for case_id in ("case_01", "case_1", "case_2", "case_3")
+        for case_id in (
+            "case_01", "case_1", "case_2", "case_3", "case_4", "case_5", "case_6"
+        )
     }
 
-    # case_01 and case_1 are two encodings of the same patient, so the three
-    # distinct patients must still yield three distinct answers.
-    assert len(set(diagnoses.values())) >= 3, diagnoses
-    distinct_patients = {diagnoses[case_id] for case_id in ("case_01", "case_2", "case_3")}
-    assert len(distinct_patients) == 3, distinct_patients
+    # case_01 and case_1 are two encodings of the same patient.
+    assert len(set(diagnoses.values())) >= 6, diagnoses
+    distinct_patients = {
+        diagnoses[case_id]
+        for case_id in ("case_01", "case_2", "case_3", "case_4", "case_5", "case_6")
+    }
+    assert len(distinct_patients) == 6, distinct_patients
 
 
 def test_common_locale_date_formats_are_ordered_not_dropped(tmp_path):

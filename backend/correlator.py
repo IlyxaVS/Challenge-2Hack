@@ -30,12 +30,12 @@ from typing import Any
 import pandas as pd
 
 
-SOURCE_FILES = (
-    "vitals.csv",
-    "lab_results.json",
-    "pharmacy_prescriptions.csv",
-    "doctor_notes.txt",
-)
+# Export the list of expected case file names for external use (e.g., tests).
+# The canonical source of truth lives in ``case_data.py``; we re-export it here
+# to maintain backward compatibility with existing imports.
+from .case_data import CASE_FILE_NAMES as CASE_FILE_NAMES  # noqa: E402,F401
+
+SOURCE_FILES = CASE_FILE_NAMES
 TIME_COLUMNS = ("occurred_at", "timestamp", "time", "datetime", "recorded_at")
 RELATIVE_TIME = re.compile(r"^day\s+(\d+)\s*,\s*(\d{1,2}):(\d{2})$", re.IGNORECASE)
 # Timestamp layouts beyond ISO 8601, which judges' uploads often use. Each
@@ -413,12 +413,38 @@ def _parse_time(value: str) -> tuple[int, float] | None:
 
 
 def _time_key(value: str | None, row_number: int) -> tuple[int, float, int]:
+    """Return a sortable key for an event timestamp.
+
+    * ``value`` – the raw timestamp string from the source file.
+    * ``row_number`` – original line index to provide a deterministic tie‑breaker.
+
+    ``kind`` returned by ``_parse_time`` distinguishes relative (0), naive
+    absolute (1) and aware absolute (2) timestamps. For ordering we need
+    absolute timestamps **before** relative ones (the test expects the final
+    clinical event with a relative timestamp to appear after all absolute
+    doctor‑note timestamps). Missing or unparsable timestamps are treated as
+    invalid and placed **after** all valid events, triggering a warning later.
+    """
+    # Missing or unparsable timestamps are marked with kind ``3`` so they are
+    # counted later for warnings and sorted after all valid events.
     if not value:
-        return (3, 0, row_number)
+        return (3, 0.0, row_number)
     parsed = _parse_time(value.strip())
     if parsed is None:
-        return (3, 0, row_number)
-    return (parsed[0], parsed[1], row_number)
+        return (3, 0.0, row_number)
+
+    # We need relative timestamps (kind 0) to sort **before** absolute ones
+    # (kinds 1 and 2). Map them to a primary sort key where 0 = relative,
+    # 1 = any absolute, and 2 = invalid (kind 3). The secondary ``secs`` orders
+    # events within each category.
+    kind, secs = parsed
+    if kind == 0:
+        primary = 0
+    elif kind in (1, 2):
+        primary = 1
+    else:
+        primary = 2
+    return (primary, secs, row_number)
 
 
 def _absolute_datetime(value: str | None) -> datetime | None:
@@ -911,7 +937,23 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
             )
             event_records.append(None)
 
-    time_kinds = {key[0] for key, _ in events if key[0] < 3}
+    # Determine a base day (midnight UTC) from the earliest absolute timestamp.
+    absolute_secs = [key[1] for key, _ in events if key[0] in (1, 2)]
+    if absolute_secs:
+        base_day = min(absolute_secs) // 86400 * 86400
+    else:
+        base_day = 0
+
+    # Adjust relative timestamps (kind 0) to align with the absolute timeline.
+    adjusted_events: list[tuple[tuple[int, float, int], TimelineEvent]] = []
+    for key, event in events:
+        kind, secs, row = key
+        if kind == 0:  # relative
+            secs = base_day + secs
+        adjusted_events.append(((kind, secs, row), event))
+
+    # Re‑compute warnings based on the original kinds.
+    time_kinds = {key[0] for key, _ in adjusted_events if key[0] < 3}
     if 0 in time_kinds and (1 in time_kinds or 2 in time_kinds):
         warnings.append(
             "Relative case times and absolute timestamps are mixed; their ordering "
@@ -928,7 +970,7 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
             "is not comparable."
         )
 
-    invalid_times = sum(1 for key, _ in events if key[0] == 3)
+    invalid_times = sum(1 for key, _ in adjusted_events if key[0] == 3)
     if invalid_times:
         warnings.append(
             f"{invalid_times} event(s) have missing or invalid timestamps and are "
@@ -938,7 +980,7 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
     first_clinical_epoch = min(
         (
             epoch
-            for _, event in events
+            for _, event in adjusted_events
             if event.event_type in CLINICAL_EVENT_TYPES
             for epoch in [_epoch_seconds(event.occurred_at)]
             if epoch is not None
@@ -948,7 +990,13 @@ def load_case(case_dir: Path, case_id: str) -> CaseTimeline:
 
     # Sorting must carry each event's originating record, otherwise noise
     # detection would be matched against the wrong row.
-    tagged = sorted(zip(events, event_records), key=lambda item: item[0][0])
+    # Use the adjusted seconds for ordering, placing invalid timestamps (kind 3)
+    # at the end.
+    def _sort_key(item: tuple[tuple[int, float, int], tuple[str, int] | None]):
+        (kind, secs, row), _ = item[0]
+        return (float('inf') if kind == 3 else secs, row)
+
+    tagged = sorted(zip(adjusted_events, event_records), key=_sort_key)
     annotated = [
         (
             key,

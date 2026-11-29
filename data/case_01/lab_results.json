@@ -1,14 +1,36 @@
-[
-  {
-    "occurred_at": "Day 2, 10:15",
-    "test": "white_blood_cell_count",
-    "value": 7.1,
-    "unit": "10^9/L"
-  },
-  {
-    "occurred_at": "Day 2, 10:15",
-    "test": "c_reactive_protein",
-    "value": 2.4,
-    "unit": "mg/L"
-  }
-]
+{
+  "results": [
+    {
+      "timestamp": "Day 1, 08:20",
+      "test": "Hemoglobin",
+      "value": 13.1,
+      "unit": "g/dL",
+      "ref_range": "12.0-15.5",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "Day 1, 08:20",
+      "test": "TSH",
+      "value": 2.2,
+      "unit": "mIU/L",
+      "ref_range": "0.4-4.0",
+      "flag": "normal"
+    },
+    {
+      "timestamp": "Day 2, 09:30",
+      "test": "Glucose (fasting)",
+      "value": 5.1,
+      "unit": "mmol/L",
+      "ref_range": "3.9-5.6",
+      "flag": "normal"
+    },
+    {
+        "timestamp": "Day 3, 11:15",
+      "test": "WBC",
+      "value": 6.4,
+      "unit": "10^9/L",
+      "ref_range": "4.0-10.0",
+      "flag": "normal"
+    }
+  ]
+}

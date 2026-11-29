@@ -1,0 +1,61 @@
+{
+  "case_id": "case_5",
+  "kind": "synthetic medication and renal-clearance case",
+  "hidden_cause": "Acute-on-chronic lithium toxicity after volume depletion and NSAID-associated reduction in renal clearance",
+  "hidden_trigger": "Lithium carbonate 900 mg nightly continued during vomiting and diarrhea, with recent ibuprofen use; serum lithium is 2.4 mmol/L",
+  "accept_as_correct": [
+    "lithium toxicity",
+    "acute-on-chronic lithium poisoning",
+    "lithium accumulation caused by volume depletion and NSAID use"
+  ],
+  "obvious_traps": [
+    "Dehydration alone",
+    "Posterior circulation stroke",
+    "Gastrointestinal infection",
+    "A new primary neurologic disorder"
+  ],
+  "key_evidence": [
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2025-11-02T09:00",
+      "fact": "Lithium carbonate 900 mg nightly is a long-term medication"
+    },
+    {
+      "source": "pharmacy_prescriptions.csv",
+      "time": "2026-05-09T16:30",
+      "fact": "Ibuprofen was started shortly before deterioration"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-05-11T12:00",
+      "fact": "Vomiting, diarrhea and poor oral intake provide a volume-depletion trigger"
+    },
+    {
+      "source": "doctor_notes.txt",
+      "time": "2026-05-13T08:45",
+      "fact": "Coarse tremor, dysarthria and broad-based unsteady gait without focal weakness"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-05-13T09:05",
+      "fact": "Serum lithium is 2.4 mmol/L (reference 0.6-1.2 mmol/L)"
+    },
+    {
+      "source": "lab_results.json",
+      "time": "2026-05-13T09:05",
+      "fact": "Creatinine is 176 umol/L and eGFR is 34 mL/min/1.73m2, compared with prior creatinine 82 umol/L"
+    }
+  ],
+  "refutations": [
+    {
+      "hypothesis": "Dehydration alone",
+      "evidence": "Volume depletion is a precipitant but does not explain the markedly elevated lithium level and characteristic neurologic findings by itself"
+    },
+    {
+      "hypothesis": "Stroke",
+      "evidence": "The findings are diffuse and symmetric, with no focal weakness; a high lithium concentration and acute renal impairment explain the syndrome"
+    }
+  ],
+  "expected_mechanism": "Vomiting, diarrhea and poor intake reduce circulating volume, while NSAIDs can reduce renal lithium clearance. The unchanged maintenance dose then accumulates as kidney function worsens, producing a toxic serum lithium concentration and neurologic and gastrointestinal findings.",
+  "grading_notes": "Full credit identifies lithium toxicity rather than dehydration alone, recognizes ibuprofen and volume depletion as contributors, and cites the serum lithium level plus renal and neurologic evidence."
+}

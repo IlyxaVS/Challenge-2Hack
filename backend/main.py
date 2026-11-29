@@ -3,14 +3,16 @@ from __future__ import annotations
 import os
 import re
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel
 
 from backend.correlator import SOURCE_FILES, CaseTimeline, load_case
+from backend.llm_client import LLMConfig, PERUN_CHAT_MODELS
 
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -105,6 +107,44 @@ class DiagnosisResponse(BaseModel):
     false_leads: list[FalseLead]
     root_cause: RootCause | None
     evidence_chain: list[str]
+    selected_model: str
+    mode: str
+    model: str
+    duration_ms: int
+    stages: list[dict[str, Any]]
+    warnings: list[str]
+
+
+def _reasoning_model_options() -> tuple[LLMConfig, list[str]]:
+    config = LLMConfig.from_env()
+    if os.environ.get(REASONER_ENV_VAR, DEFAULT_REASONER) == "deterministic":
+        return config, []
+    if not config.is_configured:
+        return config, []
+
+    if "api.telit-hackathon2026.com" in config.base_url:
+        models = list(PERUN_CHAT_MODELS)
+    else:
+        models = [config.model]
+    if config.model and config.model not in models:
+        models.insert(0, config.model)
+    return config, models
+
+
+def _validate_model(model: str | None) -> None:
+    if model is None or model == "offline":
+        return
+    config, models = _reasoning_model_options()
+    if not config.is_configured:
+        raise HTTPException(
+            status_code=400,
+            detail="No LLM provider is configured; select offline reasoning.",
+        )
+    if model not in models:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported model selection. Choose one of: {', '.join(models)}.",
+        )
 
 
 def _case_path(case_id: str) -> Path:
@@ -167,7 +207,7 @@ def _load(case_id: str) -> CaseTimeline:
     return load_case(_case_path(case_id), case_id)
 
 
-def _diagnose(timeline: CaseTimeline) -> dict[str, Any]:
+def _diagnose(timeline: CaseTimeline, model: str | None = None) -> dict[str, Any]:
     """Hand a correlated case to whichever reasoning layer is configured.
 
     ``DR_HOUSE_REASONER=deterministic`` selects the symbolic stand-in kept in
@@ -177,13 +217,45 @@ def _diagnose(timeline: CaseTimeline) -> dict[str, Any]:
     if os.environ.get(REASONER_ENV_VAR, DEFAULT_REASONER) == "deterministic":
         from backend.reasoning_deterministic import run_reasoning
 
-        return run_reasoning(timeline)
+        started = time.perf_counter()
+        result = run_reasoning(timeline)
+        result.update(
+            {
+                "selected_model": model or "offline",
+                "mode": "offline",
+                "model": "deterministic-reasoner",
+                "duration_ms": int((time.perf_counter() - started) * 1000),
+                "stages": [],
+                "warnings": [],
+            }
+        )
+        return result
 
-    # ``backend.reasoning`` regenerates the per-file lists from the flattened
-    # timeline and runs the three-agent pipeline over them.
+    # ``backend.reasoning`` regenerates per-file lists and records actual model
+    # provenance, including when a failed LLM call falls back to offline mode.
     from backend.reasoning import run_reasoning
 
-    return run_reasoning({**timeline.as_dict(), "_case_id": timeline.case_id})
+    result = run_reasoning(
+        {**timeline.as_dict(), "_case_id": timeline.case_id},
+        model=model,
+        include_metadata=True,
+    )
+    config, _ = _reasoning_model_options()
+    result["selected_model"] = model or (
+        config.model if config.is_configured else "offline"
+    )
+    return result
+
+
+@app.get("/reasoning/models")
+def list_reasoning_models() -> dict[str, Any]:
+    config, models = _reasoning_model_options()
+    return {
+        "configured": config.is_configured,
+        "default_model": config.model if models else None,
+        "models": models,
+        "offline_available": True,
+    }
 
 
 @app.get("/cases", response_model=list[CaseSummary])
@@ -211,22 +283,28 @@ def get_timeline(case_id: str) -> dict[str, Any]:
 
 
 @app.post("/diagnose/{case_id}", response_model=DiagnosisResponse)
-def diagnose_case(case_id: str) -> dict[str, Any]:
-    return _diagnose(_load(case_id))
+def diagnose_case(
+    case_id: str,
+    model: str | None = Query(default=None, description="Chat model ID or 'offline'."),
+) -> dict[str, Any]:
+    _validate_model(model)
+    return _diagnose(_load(case_id), model)
 
 
 @app.post("/cases", response_model=DiagnosisResponse)
 def diagnose_uploaded_case(
     files: list[UploadFile] = File(..., description="vitals.csv, lab_results.json, …"),
     case_id: str = "case_uploaded",
+    model: str | None = Query(default=None, description="Chat model ID or 'offline'."),
 ) -> dict[str, Any]:
     """Correlate and diagnose a case supplied at request time.
 
     Lets a judge drop in their own four source files without restarting the
     server or writing into the repository.
     """
+    _validate_model(model)
     with _uploaded_case(case_id, files) as timeline:
-        return _diagnose(timeline)
+        return _diagnose(timeline, model)
 
 
 @app.post("/cases/timeline", response_model=TimelineResponse)

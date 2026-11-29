@@ -1,0 +1,14 @@
+2026-04-15T09:00 - Baseline visit: taking lithium carbonate 900 mg nightly; previous serum level 0.8 mmol/L and creatinine 82 umol/L.
+2026-05-09T16:30 - Patient started ibuprofen for dental pain.
+2026-05-11T12:00 - Complaint: vomiting and diarrhea began; poor oral intake since yesterday.
+2026-05-13T08:20 - Complaint: coarse hand tremor, nausea and difficulty walking; family reports new confusion.
+2026-05-13T08:45 - Physical exam: coarse tremor, dysarthria and broad-based unsteady gait; no focal weakness.
+2026-05-13T09:05 - Laboratory: lithium 2.4 mmol/L, creatinine 176 umol/L, sodium 148 mmol/L.
+2026-05-13T09:20 - Medication reconciliation: lithium dose unchanged; recent ibuprofen use confirmed.
+
+## Administrative
+Patient asked when dental appointment is scheduled.
+No recent travel reported.
+Bed rail check performed.
+Insurance documents submitted to the registry.
+Called the family contact twice, no answer.

@@ -90,6 +90,12 @@ MED_KEYWORDS: Dict[str, Tuple[str, ...]] = {
         "lercanidipine", "амлодипін",
     ),
     "opioid": ("opioid", "morphine", "tramadol", "codeine", "fentanyl", "oxycodone"),
+    "lithium": ("lithium", "lithium carbonate"),
+    "ssri": (
+        "ssri", "sertraline", "fluoxetine", "citalopram", "escitalopram",
+        "paroxetine", "fluvoxamine",
+    ),
+    "linezolid": ("linezolid",),
     "benzodiazepine": (
         "benzodiazepine", "diazepam", "lorazepam", "alprazolam", "phenazepam",
         "gidazepam", "сибазон",
@@ -173,6 +179,7 @@ SYMPTOM_KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "palpitations": ("palpitation", "heart racing", "відчуття серцебиття",
                      "сердцебиение", "tachycardia sensation"),
     "headache": ("headache", "головний біль", "головная боль", "цефалгія"),
+    "dizziness": ("dizziness", "dizzy", "vertigo", "lightheaded", "запамороч"),
     "abdominal_pain": ("abdominal pain", "epigastric", "біль у животі",
                        "боль в животе", "colic", "колік", "колик"),
     "nausea": ("nausea", "vomit", "нудот", "тошнот", "блювот"),
@@ -183,7 +190,28 @@ SYMPTOM_KEYWORDS: Dict[str, Tuple[str, ...]] = {
     "paresthesia": ("paresthesia", "paraesthesia", "numbness", "tingling",
                     "оніміння", "онемение"),
     "tremor": ("tremor", "тремор", "тремтіння"),
-    "ataxia": ("ataxia", "gait disturbance", "атаксія", "порушення ходи"),
+    "ataxia": (
+        "ataxia", "gait disturbance", "unsteady gait", "broad-based gait",
+        "атаксія", "порушення ходи",
+    ),
+    "clonus": ("clonus", "клонус"),
+    "hyperreflexia": (
+        "hyperreflexia", "brisk reflexes", "brisk lower-limb reflex",
+        "brisk lower limb reflex", "гіперрефлекс",
+    ),
+    "muscle_rigidity": ("muscle rigidity", "lead-pipe rigidity", "ригідність м'язів"),
+    "dehydration_signs": (
+        "dehydrated", "dehydration", "poor fluid intake", "poor oral intake",
+        "volume depletion", "reduced fluid intake",
+    ),
+    "carbon_monoxide_exposure": (
+        "carbon monoxide", "co alarm", "gas boiler", "blocked flue",
+        "faulty heater", "boiler exhaust",
+    ),
+    "household_cluster": (
+        "partner also has a headache", "family member has the same symptoms",
+        "another resident reported headache", "multiple household members",
+    ),
     "memory_loss": ("memory loss", "forgetful", "cognitive decline", "погіршення пам'яті",
                     "ухудшение памяти"),
     "irritability": ("irritab", "дратівлив", "раздражительн"),
@@ -445,6 +473,10 @@ _LAB_ALIASES: Dict[str, Tuple[str, ...]] = {
     "t4": ("free t4", "ft4", "тироксин вільний"),
     "lead": ("blood lead", "lead level", "pb level", "свинець", "свинец",
              "plumbum", "bll"),
+    "lithium": ("lithium level", "serum lithium", "lithium"),
+    "carboxyhemoglobin": (
+        "carboxyhemoglobin", "carboxyhaemoglobin", "cohb",
+    ),
     "urine_lead": ("urine lead", "свинець у сечі"),
     "ala": ("aminolevulinic", "ala-", "дельта-амінолевулінова"),
     "zpp": ("zinc protoporphyrin", "zpp", "протопорфірин"),
@@ -482,6 +514,8 @@ _LAB_THRESHOLDS: Dict[str, float] = {
     "bilirubin": 25.0,    # µmol/L
     "tsh": 4.5,
     "lead": 5.0,          # µg/dL — adult BLL reference value (NIOSH/ACGIH)
+    "lithium": 1.2,       # mmol/L
+    "carboxyhemoglobin": 3.0,  # %; elevated for a non-smoker
     "ala": 6.0,           # mg/L
     "ldh": 280.0,
     "amylase": 120.0,
@@ -542,7 +576,12 @@ def canonical_lab_name(lab: LabFinding) -> Optional[str]:
         if canonical == "hemoglobin":
             # "HbA1c" and "glycated haemoglobin" are a different analyte; the
             # bare "hb" alias would otherwise swallow them as a haemoglobin count.
-            if "a1c" in name or "glycat" in name or "glicat" in name:
+            if (
+                "a1c" in name
+                or "glycat" in name
+                or "glicat" in name
+                or "carboxy" in name
+            ):
                 continue
         if canonical == "lead":
             # A bare "lead" key is the blood level; "urine lead" is a different
@@ -724,6 +763,36 @@ def _extract_medications(payload: CasePayload, features: ClinicalFeatures) -> No
             True,
             f"{statin_drug} combined with {partner_drug} — "
             "CYP3A4 inhibition raises statin exposure [pharmacy_prescriptions.csv]",
+        )
+
+    if features.has("med_lithium") and features.has("med_nsaid"):
+        lithium_time = features.texts.get("med_lithium_time", "")
+        nsaid_time = features.texts.get("med_nsaid_time", "")
+        lithium_drug = features.texts.get("med_lithium_drug", "lithium")
+        nsaid_drug = features.texts.get("med_nsaid_drug", "an NSAID")
+        dates = ", ".join(
+            value for value in (lithium_time, nsaid_time) if value
+        )
+        details = f" ({dates})" if dates else ""
+        features.add_flag(
+            "drug_interaction_lithium_nsaid",
+            True,
+            f"{lithium_drug} and {nsaid_drug} are recorded in the medication history"
+            f"{details} [pharmacy_prescriptions.csv]",
+        )
+
+    if features.has("med_ssri") and features.has("med_linezolid"):
+        ssri_time = features.texts.get("med_ssri_time", "")
+        linezolid_time = features.texts.get("med_linezolid_time", "")
+        ssri_drug = features.texts.get("med_ssri_drug", "an SSRI")
+        linezolid_drug = features.texts.get("med_linezolid_drug", "linezolid")
+        dates = ", ".join(value for value in (ssri_time, linezolid_time) if value)
+        details = f" ({dates})" if dates else ""
+        features.add_flag(
+            "drug_interaction_serotonergic",
+            True,
+            f"{ssri_drug} and {linezolid_drug} are recorded in the medication history"
+            f"{details} [pharmacy_prescriptions.csv]",
         )
 
 

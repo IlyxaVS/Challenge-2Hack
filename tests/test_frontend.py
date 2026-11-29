@@ -67,6 +67,16 @@ def test_series_a_case_does_not_record_are_omitted_from_the_chart():
     assert "spo2" not in chartable_series(frame)
 
 
+def test_vitals_chart_keeps_time_axis_labels_horizontal():
+    for case_name in ("case_01", "case_1"):
+        chart = vitals_chart(load_vitals(DATA_ROOT / case_name))
+
+        assert chart is not None
+        x_axis = chart.to_dict()["vconcat"][0]["encoding"]["x"]["axis"]
+        assert x_axis["labelAngle"] == 0
+        assert x_axis["labelOverlap"] == "greedy"
+
+
 def test_an_explicit_numeric_bp_column_wins_over_the_combined_string(tmp_path):
     case_dir = tmp_path / "case_mixed"
     case_dir.mkdir()
@@ -118,4 +128,19 @@ def test_medication_markers_are_added_only_next_to_the_vitals_window():
         (prescriptions["timestamp"] >= low) & (prescriptions["timestamp"] <= high)
     ]
     assert len(nearby) < len(prescriptions)
-    assert isinstance(vitals_chart(vitals, prescriptions), alt.LayerChart)
+    chart = vitals_chart(vitals, prescriptions)
+
+    assert isinstance(chart, alt.VConcatChart)
+    spec = chart.to_dict()
+    assert spec["resolve"]["scale"]["y"] == "independent"
+    assert len(spec["vconcat"]) == 4
+    assert all(
+        panel["title"]["text"] in {
+            "Heart rate (bpm)",
+            "Systolic BP (mmHg)",
+            "Diastolic BP (mmHg)",
+            "Temperature (°C)",
+        }
+        for panel in spec["vconcat"]
+    )
+    assert any(len(panel.get("layer", [])) == 2 for panel in spec["vconcat"])

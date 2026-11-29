@@ -54,7 +54,7 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -209,7 +209,7 @@ class ReasoningEngine:
         mode: str = AUTO_MODE,
         client: Optional[LLMClient] = None,
         config: Optional[LLMConfig] = None,
-        max_repairs: int = 1,
+        max_repairs: int = 2,
         verbose: bool = False,
     ) -> None:
         mode = (mode or AUTO_MODE).strip().lower()
@@ -407,8 +407,7 @@ class ReasoningEngine:
             [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
-            ],
-            json_mode=True,
+            ]
         )
 
         attempt = 0
@@ -421,13 +420,15 @@ class ReasoningEngine:
                     raise LLMError(
                         f"{stage}: model output is not usable JSON ({exc})"
                     ) from exc
-                self._warn(f"{stage}: repairing malformed JSON from the model")
+                self._warn(
+                    f"{stage}: repairing malformed JSON from the model "
+                    f"(attempt {attempt}/{self.max_repairs})"
+                )
                 raw = self.client.chat(
                     [
                         {"role": "system", "content": system},
                         {"role": "user", "content": build_repair_prompt(raw, exc.issues)},
-                    ],
-                    json_mode=True,
+                    ]
                 )
 
     def _merge_stages(
@@ -647,13 +648,22 @@ def diagnose_case(
     mode: str = AUTO_MODE,
     config: Optional[LLMConfig] = None,
     verbose: bool = False,
+    model: Optional[str] = None,
+    include_metadata: bool = False,
 ) -> Dict[str, Any]:
     """Convenience wrapper returning only the contract payload.
 
     This is the function ``backend/main.py`` and the frontend should call.
     """
-    engine = ReasoningEngine(mode=mode, config=config, verbose=verbose)
-    return engine.diagnose(case, payload=payload, data_dir=data_dir).response
+    selected_mode, selected_config = _selected_reasoning_config(mode, config, model)
+    engine = ReasoningEngine(
+        mode=selected_mode,
+        config=selected_config,
+        client=LLMClient(selected_config) if model and model != "offline" else None,
+        verbose=verbose,
+    )
+    result = engine.diagnose(case, payload=payload, data_dir=data_dir)
+    return _result_payload(result, include_metadata)
 
 
 def diagnose_payload(
@@ -662,6 +672,8 @@ def diagnose_payload(
     patient_id: Optional[str] = None,
     mode: str = AUTO_MODE,
     config: Optional[LLMConfig] = None,
+    model: Optional[str] = None,
+    include_metadata: bool = False,
 ) -> Dict[str, Any]:
     """Diagnose directly from the correlator's JSON (no case folder required)."""
     enriched = dict(payload)
@@ -669,11 +681,38 @@ def diagnose_payload(
         enriched["patient_id"] = patient_id
     if "patient_id" not in enriched and enriched.get("case_id"):
         enriched["patient_id"] = enriched["case_id"]
-    engine = ReasoningEngine(mode=mode, config=config)
+    selected_mode, selected_config = _selected_reasoning_config(mode, config, model)
+    engine = ReasoningEngine(
+        mode=selected_mode,
+        config=selected_config,
+        client=LLMClient(selected_config) if model and model != "offline" else None,
+    )
     # The payload is the only source here. Passing the id as ``case`` would let
     # the loader resolve a same-named folder and merge its files into the
     # payload, so a supplied timeline would silently pick up disk data.
-    return engine.diagnose(payload=enriched).response
+    result = engine.diagnose(payload=enriched)
+    return _result_payload(result, include_metadata)
+
+
+def _selected_reasoning_config(
+    mode: str,
+    config: Optional[LLMConfig],
+    model: Optional[str],
+) -> Tuple[str, LLMConfig]:
+    selected_mode = OFFLINE_MODE if model == "offline" else mode
+    selected_config = config or LLMConfig.from_env()
+    if model and model != "offline":
+        selected_config = replace(selected_config, model=model)
+    return selected_mode, selected_config
+
+
+def _result_payload(
+    result: DiagnosisResult,
+    include_metadata: bool,
+) -> Dict[str, Any]:
+    if not include_metadata:
+        return result.response
+    return {**result.response, **result.metadata()}
 
 
 #: ``CaseTimeline.as_dict()`` reports vitals under metric names that differ from
@@ -806,7 +845,12 @@ def _looks_like_timeline(payload: Mapping[str, Any]) -> bool:
     return "measurements" in payload or "events" in payload
 
 
-def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
+def run_reasoning(
+    case_data: Mapping[str, Any],
+    *,
+    model: Optional[str] = None,
+    include_metadata: bool = False,
+) -> Dict[str, Any]:
     """Compatibility entry point for ``backend/main.py``.
 
     Three shapes reach this function, and all three must yield a real diagnosis:
@@ -835,7 +879,11 @@ def run_reasoning(case_data: Mapping[str, Any]) -> Dict[str, Any]:
         if raw.get("measurements") or raw.get("events"):
             payload.update(timeline_to_payload(raw))
 
-    return diagnose_payload(payload)
+    return diagnose_payload(
+        payload,
+        model=model,
+        include_metadata=include_metadata,
+    )
 
 
 # --------------------------------------------------------------------------- #

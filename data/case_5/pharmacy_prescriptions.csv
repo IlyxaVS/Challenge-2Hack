@@ -1,0 +1,3 @@
+timestamp,drug,dose,route,prescriber,source,action,note
+2025-11-02T09:00,Lithium carbonate 900 mg,900 mg nightly,oral,Psychiatrist,Regular pharmacy,repeat prescription,Stable long-term dose
+2026-05-09T16:30,Ibuprofen 400 mg,400 mg three times daily,oral,Self,Community pharmacy,purchased,For dental pain

@@ -66,7 +66,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = REPO_ROOT / "data"
 MOCK = REPO_ROOT / "mock_response.json"
 
-CASE_IDS = ("case_1", "case_2", "case_3")
+CASE_IDS = ("case_1", "case_2", "case_3", "case_4", "case_5", "case_6")
 
 #: The one word each demo case must end up at. Deliberately *not* a lookup the
 #: engine can reach: these strings only exist in this test file.
@@ -74,6 +74,9 @@ EXPECTED_ROOT_CAUSE = {
     "case_1": "anticholinergic",
     "case_2": "lead",
     "case_3": "rhabdomyolysis",
+    "case_4": "carbon monoxide",
+    "case_5": "lithium toxicity",
+    "case_6": "serotonin syndrome",
 }
 
 
@@ -179,6 +182,32 @@ def test_offline_engine_finds_the_clinical_root_cause(name: str) -> None:
     assert report.ok, report.issues
     diagnosis = response["root_cause"]["diagnosis"].lower()
     assert EXPECTED_ROOT_CAUSE[name] in diagnosis, diagnosis
+
+
+def test_new_toxicology_cases_use_their_discriminating_evidence() -> None:
+    expectations = {
+        "case_4": (
+            ("high_carboxyhemoglobin", "symptom_carbon_monoxide_exposure"),
+            ("carboxyhemoglobin", "boiler exhaust"),
+        ),
+        "case_5": (
+            ("high_lithium", "drug_interaction_lithium_nsaid", "symptom_ataxia"),
+            ("lithium 2.4", "ibuprofen", "unsteady gait"),
+        ),
+        "case_6": (
+            ("drug_interaction_serotonergic", "symptom_clonus", "symptom_hyperreflexia"),
+            ("sertraline", "linezolid", "clonus"),
+        ),
+    }
+
+    for name, (required_features, required_evidence) in expectations.items():
+        payload = load_case(_case_dir(name))
+        features = extract_features(payload)
+        assert all(features.has(feature) for feature in required_features)
+
+        response = diagnose_case(_case_dir(name), mode="offline")
+        chain = " ".join(response["evidence_chain"]).lower()
+        assert all(evidence in chain for evidence in required_evidence), chain
 
 
 @pytest.mark.parametrize("name", CASE_IDS)
@@ -393,6 +422,30 @@ def test_a_perun_key_infers_the_hackathon_endpoint() -> None:
     assert config.model  # a served model, whatever the catalog default is
 
 
+def test_llm_health_check_separates_connection_from_prompt_compliance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = LLMClient(
+        LLMConfig(
+            base_url="https://example.test/v1",
+            api_key="sk-test",
+            model="test-model",
+        )
+    )
+    monkeypatch.setattr(
+        client,
+        "complete",
+        lambda *args, **kwargs: 'The user says "You are a health',
+    )
+
+    report = client.check()
+
+    assert report["ok"] is True
+    assert report["reply"] == 'The user says "You are a health'
+    assert report["reply_matches_expected"] is False
+    assert "endpoint responded" in report["warning"]
+
+
 def test_dotenv_tolerates_indent_and_inline_comments(tmp_path: Path) -> None:
     """Copy-pasted lines keep a leading space and a trailing '# comment'."""
     env_file = tmp_path / ".env"
@@ -422,6 +475,49 @@ def test_json_mode_is_dropped_when_a_provider_rejects_it() -> None:
         'HTTP 400: {"error":{"message":"Unsupported parameter: response_format"}}'
     )
     assert not _rejects_json_mode("HTTP 401: invalid api key")
+
+
+def test_reasoning_json_calls_respect_provider_json_mode_setting() -> None:
+    from backend.reasoning import ReasoningEngine
+
+    class RecordingClient:
+        def __init__(self) -> None:
+            self.json_modes = []
+            self.responses = iter(("not JSON", '{"repaired": true}'))
+
+        def chat(self, messages, *, json_mode=None):
+            self.json_modes.append(json_mode)
+            return next(self.responses)
+
+    client = RecordingClient()
+    engine = ReasoningEngine(mode="llm", client=client, max_repairs=1)
+
+    result = engine._call_json("system", "user", stage="skeptic_anti_bias")
+
+    assert result == {"repaired": True}
+    assert client.json_modes == [None, None]
+
+
+def test_reasoning_json_retries_malformed_output_twice_by_default() -> None:
+    from backend.reasoning import ReasoningEngine
+
+    class RecordingClient:
+        def __init__(self) -> None:
+            self.responses = iter(("not JSON", "still not JSON", '{"repaired": true}'))
+
+        def chat(self, messages, *, json_mode=None):
+            return next(self.responses)
+
+    client = RecordingClient()
+    engine = ReasoningEngine(mode="llm", client=client)
+
+    result = engine._call_json("system", "user", stage="detective")
+
+    assert result == {"repaired": True}
+    assert engine.warnings == [
+        "detective: repairing malformed JSON from the model (attempt 1/2)",
+        "detective: repairing malformed JSON from the model (attempt 2/2)",
+    ]
 
 
 def test_reasoning_content_is_read_when_content_is_empty() -> None:

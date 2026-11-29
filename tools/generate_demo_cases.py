@@ -1,12 +1,13 @@
-"""Generate the three demo cases described in the team plan (seed data for dev).
+"""Generate the synthetic demo cases used for local development and testing.
 
 Case data is owned by Participant 2; this tool exists so the reasoning engine and
 the frontend can be built and tested before that curated dataset lands. It writes
 realistic-but-synthetic files with the promised ~30% signal / ~70% noise and gaps,
 so the engine cannot accidentally rely on clean inputs.
 
-    python -m tools.generate_demo_cases            # write data/case_1..3
-    python -m tools.generate_demo_cases --force    # overwrite existing folders
+    python -m tools.generate_demo_cases            # create missing folders only
+    python -m tools.generate_demo_cases --only case_4
+    python -m tools.generate_demo_cases --only case_4 --force
 
 Output per case: vitals.csv, lab_results.json, pharmacy_prescriptions.csv,
 doctor_notes.txt, case.json (metadata only — never the answer).
@@ -19,7 +20,7 @@ import csv
 import json
 import random
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 __all__ = ["CASES", "generate_case", "main"]
 
@@ -417,7 +418,204 @@ Day 5 10:00 — Medication reconciliation: clarithromycin started 6 days ago whi
     }
 
 
-CASES: Tuple[Dict[str, Any], ...] = (_case_atropine(), _case_lead(), _case_rhabdomyolysis())
+def _case_carbon_monoxide() -> Dict[str, Any]:
+    return {
+        "folder": "case_4",
+        "patient_id": "CASE_04",
+        "case": {
+            "title": "Recurrent morning headache and dizziness at home",
+            "demographics": "Female, 29 years old, non-smoker, no chronic conditions",
+        },
+        "vitals": [
+            {
+                "day": "2026-04-04", "pulse": 92, "systolic": 122, "diastolic": 78,
+                "temp": 36.7,
+                "slots": [
+                    {"ts": "2026-04-04T08:10", "spo2": 99},
+                    {"ts": "2026-04-04T13:20", "pulse": 78, "spo2": 99},
+                ],
+            },
+            {
+                "day": "2026-04-06", "pulse": 112, "systolic": 130, "diastolic": 82,
+                "temp": 36.8,
+                "slots": [
+                    {"ts": "2026-04-06T08:25", "pulse": 112, "spo2": 99},
+                    {"ts": "2026-04-06T09:10", "pulse": 104, "spo2": 99},
+                ],
+            },
+        ],
+        "labs": {
+            "collected_at": "2026-04-06T09:05",
+            "blood": {
+                "WBC": {"value": 7.1, "unit": "x10^9/L", "reference": "4.0-11.0", "flag": "normal"},
+                "CRP": {"value": 2.4, "unit": "mg/L", "reference": "0-5", "flag": "normal"},
+                "Carboxyhemoglobin": {"value": 18.6, "unit": "%", "reference": "0-2.0", "flag": "high"},
+                "Lactate": {"value": 3.1, "unit": "mmol/L", "reference": "0.5-2.0", "flag": "high"},
+                "Hemoglobin": {"value": 137, "unit": "g/L", "reference": "120-160", "flag": "normal"},
+                "Troponin I": {"value": 0.01, "unit": "ng/mL", "reference": "0-0.04", "flag": "normal"},
+            },
+            "urine": {},
+        },
+        "prescriptions": [
+            {
+                "timestamp": "2026-03-18T10:00", "drug": "Paracetamol 500 mg",
+                "dose": "1 tablet as needed", "route": "oral",
+                "prescriber": "Self", "source": "Community pharmacy",
+                "action": "purchased", "note": "For intermittent headache",
+            },
+        ],
+        "notes": """2026-04-04T08:10 - Complaint: woke with a dull headache, nausea and dizziness; symptoms improved after leaving the apartment.
+2026-04-05T08:00 - Triage call: partner also has a headache on mornings at home; both feel better outdoors.
+2026-04-06T08:25 - Complaint: recurrent headache, dizziness and difficulty concentrating after waking; no fever or respiratory symptoms.
+2026-04-06T08:40 - Physical exam: alert but slow to answer; standard pulse oximeter reads 99% on room air.
+2026-04-06T09:00 - Building maintenance report: gas boiler exhaust flue was found partly disconnected in the kitchen.
+2026-04-06T09:05 - Venous co-oximetry: carboxyhemoglobin 18.6% in a non-smoker; lactate mildly elevated.
+""",
+        "noise": [
+            "Patient requested a work note.",
+            "Routine medication reconciliation completed.",
+        ],
+    }
+
+
+def _case_lithium_toxicity() -> Dict[str, Any]:
+    return {
+        "folder": "case_5",
+        "patient_id": "CASE_05",
+        "case": {
+            "title": "Tremor, vomiting and unsteady gait",
+            "demographics": "Female, 58 years old, bipolar disorder treated with lithium",
+        },
+        "vitals": [
+            {
+                "day": "2026-05-10", "pulse": 88, "systolic": 118, "diastolic": 74,
+                "temp": 36.8,
+                "slots": [{"ts": "2026-05-10T09:00"}, {"ts": "2026-05-10T14:00"}],
+            },
+            {
+                "day": "2026-05-13", "pulse": 108, "systolic": 106, "diastolic": 68,
+                "temp": 37.1,
+                "slots": [
+                    {"ts": "2026-05-13T08:20", "pulse": 108},
+                    {"ts": "2026-05-13T10:15", "pulse": 102},
+                ],
+            },
+        ],
+        "labs": {
+            "collected_at": "2026-05-13T09:05",
+            "blood": {
+                "Lithium": {"value": 2.4, "unit": "mmol/L", "reference": "0.6-1.2", "flag": "high"},
+                "Creatinine": {"value": 176, "unit": "umol/L", "reference": "45-90", "flag": "high"},
+                "eGFR": {"value": 34, "unit": "mL/min/1.73m2", "reference": "greater than 60", "flag": "low"},
+                "Urea": {"value": 14.0, "unit": "mmol/L", "reference": "2.5-7.5", "flag": "high"},
+                "Sodium": {"value": 148, "unit": "mmol/L", "reference": "135-145", "flag": "high"},
+                "Potassium": {"value": 4.6, "unit": "mmol/L", "reference": "3.5-5.1", "flag": "normal"},
+                "WBC": {"value": 8.1, "unit": "x10^9/L", "reference": "4.0-11.0", "flag": "normal"},
+                "CRP": {"value": 3.2, "unit": "mg/L", "reference": "0-5", "flag": "normal"},
+            },
+            "urine": {},
+        },
+        "prescriptions": [
+            {
+                "timestamp": "2025-11-02T09:00", "drug": "Lithium carbonate 900 mg",
+                "dose": "900 mg nightly", "route": "oral",
+                "prescriber": "Psychiatrist", "source": "Regular pharmacy",
+                "action": "repeat prescription", "note": "Stable long-term dose",
+            },
+            {
+                "timestamp": "2026-05-09T16:30", "drug": "Ibuprofen 400 mg",
+                "dose": "400 mg three times daily", "route": "oral",
+                "prescriber": "Self", "source": "Community pharmacy",
+                "action": "purchased", "note": "For dental pain",
+            },
+        ],
+        "notes": """2026-04-15T09:00 - Baseline visit: taking lithium carbonate 900 mg nightly; previous serum level 0.8 mmol/L and creatinine 82 umol/L.
+2026-05-09T16:30 - Patient started ibuprofen for dental pain.
+2026-05-11T12:00 - Complaint: vomiting and diarrhea began; poor oral intake since yesterday.
+2026-05-13T08:20 - Complaint: coarse hand tremor, nausea and difficulty walking; family reports new confusion.
+2026-05-13T08:45 - Physical exam: coarse tremor, dysarthria and broad-based unsteady gait; no focal weakness.
+2026-05-13T09:05 - Laboratory: lithium 2.4 mmol/L, creatinine 176 umol/L, sodium 148 mmol/L.
+2026-05-13T09:20 - Medication reconciliation: lithium dose unchanged; recent ibuprofen use confirmed.
+""",
+        "noise": [
+            "Patient asked when dental appointment is scheduled.",
+            "No recent travel reported.",
+        ],
+    }
+
+
+def _case_serotonin_syndrome() -> Dict[str, Any]:
+    return {
+        "folder": "case_6",
+        "patient_id": "CASE_06",
+        "case": {
+            "title": "Acute agitation, fever and abnormal reflexes",
+            "demographics": "Female, 42 years old, depression treated with sertraline",
+        },
+        "vitals": [
+            {
+                "day": "2026-06-11", "pulse": 98, "systolic": 132, "diastolic": 82,
+                "temp": 37.6,
+                "slots": [{"ts": "2026-06-11T18:00"}, {"ts": "2026-06-11T23:00"}],
+            },
+            {
+                "day": "2026-06-12", "pulse": 132, "systolic": 164, "diastolic": 94,
+                "temp": 39.2,
+                "slots": [
+                    {"ts": "2026-06-12T07:15", "pulse": 132, "temperature": 39.2},
+                    {"ts": "2026-06-12T08:00", "pulse": 126, "temperature": 38.9},
+                ],
+            },
+        ],
+        "labs": {
+            "collected_at": "2026-06-12T07:45",
+            "blood": {
+                "WBC": {"value": 12.4, "unit": "x10^9/L", "reference": "4.0-11.0", "flag": "high"},
+                "CRP": {"value": 8.0, "unit": "mg/L", "reference": "0-10", "flag": "normal"},
+                "CK total": {"value": 740, "unit": "U/L", "reference": "30-200", "flag": "high"},
+                "Creatinine": {"value": 78, "unit": "umol/L", "reference": "45-90", "flag": "normal"},
+                "Lactate": {"value": 2.3, "unit": "mmol/L", "reference": "0.5-2.0", "flag": "high"},
+            },
+            "urine": {},
+        },
+        "prescriptions": [
+            {
+                "timestamp": "2024-09-10T10:00", "drug": "Sertraline 100 mg",
+                "dose": "100 mg daily", "route": "oral",
+                "prescriber": "Family doctor", "source": "Regular pharmacy",
+                "action": "repeat prescription", "note": "Long-term treatment",
+            },
+            {
+                "timestamp": "2026-06-11T09:15", "drug": "Linezolid 600 mg",
+                "dose": "600 mg twice daily", "route": "oral",
+                "prescriber": "Urgent-care clinician", "source": "Walk-in pharmacy",
+                "action": "prescribed", "note": "For a skin infection",
+            },
+        ],
+        "notes": """2026-06-11T09:15 - Linezolid started for a small skin infection; sertraline continued.
+2026-06-11T22:30 - Complaint: new restlessness, sweating and hand tremor began after the evening antibiotic dose.
+2026-06-12T06:50 - Family reports agitation, diarrhea and rapid worsening overnight.
+2026-06-12T07:15 - Vitals: temperature 39.2 C, heart rate 132 bpm, blood pressure 164/94.
+2026-06-12T07:30 - Physical exam: inducible ankle clonus, brisk lower-limb reflexes, tremor and diaphoresis.
+2026-06-12T07:35 - No lead-pipe muscle rigidity; skin infection is small and improving, with no spreading erythema.
+2026-06-12T07:45 - CK 740 U/L; mild leukocytosis, with preserved renal function.
+2026-06-12T08:00 - Medication reconciliation confirms long-term sertraline and newly started linezolid.
+""",
+        "noise": [
+            "Patient's phone charger returned to family.",
+            "Routine belongings inventory completed.",
+        ],
+    }
+
+
+CASES: Tuple[Dict[str, Any], ...] = (
+    _case_atropine(),
+    _case_lead(),
+    _case_rhabdomyolysis(),
+    _case_carbon_monoxide(),
+    _case_lithium_toxicity(),
+    _case_serotonin_syndrome(),
+)
 
 
 def generate_case(spec: Dict[str, Any], data_dir: Path, *, force: bool = False,
@@ -456,21 +654,30 @@ def generate_case(spec: Dict[str, Any], data_dir: Path, *, force: bool = False,
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m tools.generate_demo_cases",
-        description="Generate the three synthetic demo cases for local development.",
+        description="Generate the synthetic demo cases for local development.",
     )
     parser.add_argument("--data-dir", default=str(DATA_DIR))
-    parser.add_argument("--force", action="store_true", help="overwrite existing folders")
+    parser.add_argument(
+        "--force", action="store_true",
+        help="overwrite the selected case (requires --only)",
+    )
     parser.add_argument(
         "--only", choices=[spec["folder"] for spec in CASES],
         help="generate a single case",
     )
     args = parser.parse_args(argv)
+    if args.force and args.only is None:
+        parser.error("--force requires --only to protect existing curated cases")
 
     data_dir = Path(args.data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
 
     selected = [spec for spec in CASES if args.only is None or spec["folder"] == args.only]
     for spec in selected:
+        folder = data_dir / spec["folder"]
+        if folder.exists() and not args.force:
+            print(f"skipped {folder} (already exists)")
+            continue
         path = generate_case(spec, data_dir, force=args.force)
         print(f"generated {path}")
     return 0

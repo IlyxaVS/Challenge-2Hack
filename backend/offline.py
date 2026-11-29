@@ -69,6 +69,10 @@ _STAGE_ONSET = 20
 _STAGE_EXAM = 30
 _STAGE_LAB = 40
 _STAGE_VITALS = 50
+_EXAM_FINDINGS = frozenset(
+    {"symptom_ataxia", "symptom_clonus", "symptom_hyperreflexia",
+     "symptom_muscle_rigidity"}
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -709,7 +713,11 @@ def _build_evidence_chain(
             add(
                 _cited("Clinical note", body, timestamp, "doctor_notes.txt"),
                 timestamp,
-                _STAGE_EXAM if _is_exam_note(citation) else _STAGE_ONSET,
+                (
+                    _STAGE_EXAM
+                    if feature_name in _EXAM_FINDINGS or _is_exam_note(citation)
+                    else _STAGE_ONSET
+                ),
                 _topic_for_feature(feature_name),
             )
             continue
@@ -862,10 +870,13 @@ def _ordered_labs(
                 break
     abnormal = [lab for lab in payload.labs if lab.is_abnormal]
 
-    def key(lab: LabFinding) -> Tuple[int, Tuple[int, float]]:
+    def key(lab: LabFinding) -> Tuple[int, int, Tuple[int, float]]:
         canonical = canonical_lab_name(lab)
         decisive = 0 if canonical and canonical in pivotal else 1
-        return (decisive, _lab_severity(lab))
+        toxicology_level = (
+            0 if canonical in {"carboxyhemoglobin", "lead", "lithium"} else 1
+        )
+        return (decisive, toxicology_level, _lab_severity(lab))
 
     return sorted(abnormal, key=key)
 

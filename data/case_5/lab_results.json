@@ -1,0 +1,54 @@
+{
+  "collected_at": "2026-05-13T09:05",
+  "blood": {
+    "Lithium": {
+      "value": 2.4,
+      "unit": "mmol/L",
+      "reference": "0.6-1.2",
+      "flag": "high"
+    },
+    "Creatinine": {
+      "value": 176,
+      "unit": "umol/L",
+      "reference": "45-90",
+      "flag": "high"
+    },
+    "eGFR": {
+      "value": 34,
+      "unit": "mL/min/1.73m2",
+      "reference": "greater than 60",
+      "flag": "low"
+    },
+    "Urea": {
+      "value": 14.0,
+      "unit": "mmol/L",
+      "reference": "2.5-7.5",
+      "flag": "high"
+    },
+    "Sodium": {
+      "value": 148,
+      "unit": "mmol/L",
+      "reference": "135-145",
+      "flag": "high"
+    },
+    "Potassium": {
+      "value": 4.6,
+      "unit": "mmol/L",
+      "reference": "3.5-5.1",
+      "flag": "normal"
+    },
+    "WBC": {
+      "value": 8.1,
+      "unit": "x10^9/L",
+      "reference": "4.0-11.0",
+      "flag": "normal"
+    },
+    "CRP": {
+      "value": 3.2,
+      "unit": "mg/L",
+      "reference": "0-5",
+      "flag": "normal"
+    }
+  },
+  "urine": {}
+}
