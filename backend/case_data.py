@@ -189,6 +189,7 @@ class LabFinding:
     reference: str = ""
     flag: str = ""
     category: str = ""
+    timestamp: str = ""
 
     @property
     def is_abnormal(self) -> bool:
@@ -337,25 +338,60 @@ class CasePayload:
                 matches.append(item)
         return matches
 
-    def vitals_timeline(self, limit: int = 12) -> str:
+    def vitals_timeline(self, limit: int = 60) -> str:
+        """The WHOLE course: every reading if short, else one min-max line per day."""
         if not self.vitals:
             return "(no vitals recorded)"
-        return "\n".join(f"- {sample.describe()}" for sample in self.vitals[:limit])
+        samples = self.vitals
+        if len(samples) <= limit:
+            lines = [f"- {sample.describe()}" for sample in samples]
+        else:
+            def _rng(values):
+                values = [v for v in values if v is not None]
+                if not values:
+                    return None
+                lo, hi = min(values), max(values)
+                return f"{lo:g}" if lo == hi else f"{lo:g}-{hi:g}"
 
-    def lab_summary(self, only_abnormal: bool = False, limit: int = 24) -> str:
+            days: Dict[str, list] = {}
+            for sample in samples:
+                days.setdefault((sample.timestamp or "")[:10], []).append(sample)
+            lines = []
+            for day, group in days.items():
+                bits = []
+                for label, attr in (("HR", "pulse"), ("SBP", "systolic"),
+                                    ("DBP", "diastolic"), ("T", "temperature")):
+                    text = _rng([getattr(s, attr) for s in group])
+                    if text:
+                        bits.append(f"{label} {text}")
+                lines.append(f"- {day} ({len(group)} readings): " + ", ".join(bits))
+        peaks = []
+        for label, attr in (("HR", "pulse"), ("SBP", "systolic"), ("T", "temperature")):
+            valid = [s for s in samples if getattr(s, attr) is not None]
+            if valid:
+                top = max(valid, key=lambda s: getattr(s, attr))
+                peaks.append(f"{label} {getattr(top, attr):g} at {top.timestamp}")
+        if peaks:
+            lines.append("- PEAKS over the whole record: " + "; ".join(peaks))
+        return "\n".join(lines)
+
+    def lab_summary(self, only_abnormal: bool = False, limit: int = 60) -> str:
         source = self.abnormal_labs() if only_abnormal else self.labs
         if not source:
             return "(no lab results recorded)" if not only_abnormal else (
                 "(no abnormal lab results)"
             )
-        return "\n".join(f"- {lab.describe()}" for lab in source[:limit])
+        return "\n".join(
+            f"- [{lab.timestamp}] {lab.describe()}" if lab.timestamp else f"- {lab.describe()}"
+            for lab in source[:limit]
+        )
 
-    def prescription_summary(self, limit: int = 15) -> str:
+    def prescription_summary(self, limit: int = 30) -> str:
         if not self.prescriptions:
             return "(no prescriptions or pharmacy purchases recorded)"
         return "\n".join(f"- {item.describe()}" for item in self.prescriptions[:limit])
 
-    def notes_summary(self, limit: int = 3500) -> str:
+    def notes_summary(self, limit: int = 9000) -> str:
         text = self.doctor_notes.strip()
         if not text:
             return "(no clinical notes recorded)"
@@ -804,7 +840,7 @@ def _parse_labs(raw: Any) -> List[LabFinding]:
     findings: List[LabFinding] = []
 
     def add(name: str, value: Any, unit: str = "", reference: str = "",
-            flag: str = "", category: str = "") -> None:
+            flag: str = "", category: str = "", timestamp: str = "") -> None:
         if _is_missing(value) and not unit and not reference:
             return
         findings.append(
@@ -816,6 +852,7 @@ def _parse_labs(raw: Any) -> List[LabFinding]:
                 reference=_clean(reference),
                 flag=_clean(flag),
                 category=_clean(category),
+                timestamp=_clean(timestamp),
             )
         )
 
@@ -845,6 +882,7 @@ def _parse_labs(raw: Any) -> List[LabFinding]:
                     ),
                     flag=_clean(node.get("flag") or node.get("status") or node.get("interpretation")),
                     category=category or _clean(node.get("category") or node.get("panel")),
+                    timestamp=_clean(node.get("timestamp") or node.get("time") or node.get("date")),
                 )
                 return
             for key, value in node.items():
@@ -871,7 +909,7 @@ def _parse_labs(raw: Any) -> List[LabFinding]:
     seen = set()
     unique: List[LabFinding] = []
     for finding in findings:
-        key = (finding.name.lower(), finding.value)
+        key = (finding.name.lower(), finding.value, finding.timestamp)
         if key in seen or not finding.name:
             continue
         seen.add(key)

@@ -212,6 +212,7 @@ def build_intuitive_prompt(payload: CasePayload) -> str:
             _complaints_block(payload),
             _triage_block(payload),
             "VITAL SIGNS TIMELINE [vitals.csv]:\n" + payload.vitals_timeline(),
+            "CLINICAL NOTES [doctor_notes.txt]:\n" + payload.notes_summary(),
             (
                 "Do not request or consider laboratory results or the medication "
                 "history; they are not available at this stage.\n"
@@ -308,7 +309,9 @@ def build_detective_prompt(
 
     sections.append(
         "Correlate the timeline, find the single hidden trigger that explains the whole "
-        "picture, and produce the JSON object."
+        "picture, and produce the JSON object. Before naming any contributing factor, "
+        "check that its timestamp PRECEDES the onset of symptoms; a drug or exposure "
+        "that appears only after the symptoms began must be rejected, not blamed."
     )
     return "\n\n".join(sections)
 
